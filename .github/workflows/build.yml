@@ -17,7 +17,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Get LibreCAD 2.2.1.5 plugin headers
         shell: bash
-        run: git clone --depth 1 --branch v2.2.1.5 https://github.com/LibreCAD/LibreCAD.git lc
+        run: |
+          git clone --depth 1 --branch v2.2.1.5 https://github.com/LibreCAD/LibreCAD.git lc
+          find lc/librecad/src -type d | sed 's|^|INCLUDEPATH += $$PWD/../|' > ddim/incl.pri
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
@@ -34,11 +36,15 @@ jobs:
           cd rdim
           qmake rdim.pro
           nmake
-          dir /s /b *.dll
+          cd ..\ddim
+          qmake ddim.pro
+          nmake
       - uses: actions/upload-artifact@v4
         with:
           name: rdim-${{ matrix.arch }}
-          path: rdim/release/rdim.dll
+          path: |
+            rdim/release/rdim.dll
+            ddim/release/ddim.dll
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -51,8 +57,12 @@ jobs:
       - name: Commit DLLs to dist branch
         run: |
           cd dist
-          mv rdim-x64/rdim.dll rdim-64bit.dll
-          mv rdim-x86/rdim.dll rdim-32bit.dll
+          ls -R
+          mkdir 64bit 32bit
+          mv $(find rdim-x64 -name rdim.dll) 64bit/rdim.dll
+          mv $(find rdim-x64 -name ddim.dll) 64bit/ddim.dll
+          mv $(find rdim-x86 -name rdim.dll) 32bit/rdim.dll
+          mv $(find rdim-x86 -name ddim.dll) 32bit/ddim.dll
           rm -rf rdim-x64 rdim-x86
           git init -q -b dist
           git add .
