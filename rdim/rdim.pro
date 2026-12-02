@@ -1,0 +1,9 @@
+QT       += core gui widgets
+TEMPLATE = lib
+CONFIG  += plugin c++17 release
+TARGET   = rdim
+DEFINES += _USE_MATH_DEFINES
+INCLUDEPATH += $$PWD/../lc/librecad/src/plugins
+SOURCES += rdim.cpp
+HEADERS += rdim.h
+OTHER_FILES += rdim.json

@@ -1,0 +1,41 @@
+name: Build R Dim plugin
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            qtarch: win64_msvc2019_64
+          - arch: x86
+            qtarch: win32_msvc2019
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get LibreCAD 2.2.1.5 plugin headers
+        shell: bash
+        run: git clone --depth 1 --branch v2.2.1.5 https://github.com/LibreCAD/LibreCAD.git lc
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - uses: jurplel/install-qt-action@v3
+        with:
+          version: '5.15.2'
+          host: 'windows'
+          target: 'desktop'
+          arch: ${{ matrix.qtarch }}
+          cache: 'true'
+      - name: Build
+        shell: cmd
+        run: |
+          cd rdim
+          qmake rdim.pro
+          nmake
+          dir /s /b *.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rdim-${{ matrix.arch }}
+          path: rdim/release/rdim.dll
