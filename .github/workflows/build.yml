@@ -39,3 +39,22 @@ jobs:
         with:
           name: rdim-${{ matrix.arch }}
           path: rdim/release/rdim.dll
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Commit DLLs to dist branch
+        run: |
+          cd dist
+          mv rdim-x64/rdim.dll rdim-64bit.dll
+          mv rdim-x86/rdim.dll rdim-32bit.dll
+          rm -rf rdim-x64 rdim-x86
+          git init -q -b dist
+          git add .
+          git -c user.name=ci -c user.email=ci@example.com commit -qm "Built DLLs"
+          git push -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git dist
