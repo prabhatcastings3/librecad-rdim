@@ -296,22 +296,27 @@ void LC_DDim::execComm(Document_Interface *doc, QWidget *parent, QString cmd)
                  + f(b.x()) + "\n21\n" + f(b.y()) + "\n31\n0\n";
         };
 
-        // line from centre, through the arc, out to the bend point
-        line(c, bend);
+        // diameter line: from the far side of the circle, through the centre, out to the bend
+        QPointF far(c.x() - r * qCos(la), c.y() - r * qSin(la));
+        line(far, bend);
 
-        // arrow outside the arc, tip on the arc pointing in to the centre (or tick)
-        if (tick > 0) {
-            QPointF tv(tick * qCos(la + M_PI / 4.0), tick * qSin(la + M_PI / 4.0));
-            line(tip - tv, tip + tv);
-        } else {
+        // arrows inside the circle at both ends, tips on the circle pointing out (or ticks)
+        auto arrowAt = [&](QPointF t, double baseDir) {
+            if (tick > 0) {
+                QPointF tv(tick * qCos(la + M_PI / 4.0), tick * qSin(la + M_PI / 4.0));
+                line(t - tv, t + tv);
+                return;
+            }
             double side = arrow / qCos(0.165);
-            QPointF b1(tip.x() + qCos(la + 0.165) * side, tip.y() + qSin(la + 0.165) * side);
-            QPointF b2(tip.x() + qCos(la - 0.165) * side, tip.y() + qSin(la - 0.165) * side);
-            dxf += "0\nSOLID\n8\n0\n62\n256\n10\n" + f(tip.x()) + "\n20\n" + f(tip.y()) + "\n30\n0\n"
+            QPointF b1(t.x() + qCos(baseDir + 0.165) * side, t.y() + qSin(baseDir + 0.165) * side);
+            QPointF b2(t.x() + qCos(baseDir - 0.165) * side, t.y() + qSin(baseDir - 0.165) * side);
+            dxf += "0\nSOLID\n8\n0\n62\n256\n10\n" + f(t.x()) + "\n20\n" + f(t.y()) + "\n30\n0\n"
                    "11\n" + f(b1.x()) + "\n21\n" + f(b1.y()) + "\n31\n0\n"
                    "12\n" + f(b2.x()) + "\n22\n" + f(b2.y()) + "\n32\n0\n"
                    "13\n" + f(b2.x()) + "\n23\n" + f(b2.y()) + "\n33\n0\n";
-        }
+        };
+        arrowAt(tip, la + M_PI);   // near side, base towards centre
+        arrowAt(far, la);          // far side, base towards centre
 
         // label as per preferences
         QString num;
