@@ -11,5 +11,8 @@ public:
     PluginCapabilities getCapabilities() const Q_DECL_OVERRIDE;
     QString name() const Q_DECL_OVERRIDE;
     void execComm(Document_Interface *doc, QWidget *parent, QString cmd) Q_DECL_OVERRIDE;
+private:
+    void setupUi(int tries);
+    mutable bool uiQueued = false;
 };
 #endif

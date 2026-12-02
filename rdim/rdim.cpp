@@ -7,6 +7,18 @@
 // DIMTXT, DIMASZ, DIMTSZ, DIMGAP, DIMSCALE, DIMLFAC, DIMLUNIT, DIMDEC, DIMZIN, DIMDSEP.
 #include <QtMath>
 #include <QMessageBox>
+#include <QApplication>
+#include <QMainWindow>
+#include <QToolBar>
+#include <QToolButton>
+#include <QMenu>
+#include <QAction>
+#include <QDockWidget>
+#include <QGridLayout>
+#include <QPainter>
+#include <QPixmap>
+#include <QIcon>
+#include <QTimer>
 #include <QDir>
 #include <QFile>
 #include <QTextStream>
@@ -21,7 +33,75 @@ PluginCapabilities LC_RDim::getCapabilities() const
 {
     PluginCapabilities caps;
     caps.menuEntryPoints << PluginMenuLocation("plugins_menu", tr("R Dim"));
+    if (!uiQueued) {
+        uiQueued = true;
+        LC_RDim *self = const_cast<LC_RDim *>(this);
+        QTimer::singleShot(300, self, [self]() { self->setupUi(0); });
+    }
     return caps;
+}
+
+// icon: arc with arrow, leader, shoulder and "R"
+static QIcon makeIcon()
+{
+    QPixmap pm(64, 64);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    QColor col = qApp->palette().color(QPalette::WindowText);
+    QPen pen(col, 3);
+    p.setPen(pen);
+    p.drawArc(QRectF(-30, 18, 60, 60), 0, 90 * 16);      // arc, centre (0,48) r=30
+    QPointF tip(21.2, 26.8);                              // point on arc at 45 deg
+    p.drawLine(QPointF(0, 48), QPointF(40, 8));           // centre line out to bend
+    p.drawLine(QPointF(40, 8), QPointF(62, 8));           // shoulder
+    p.setBrush(col);
+    QPolygonF arr; arr << tip << QPointF(31.5, 22.5) << QPointF(25.5, 16.5);
+    p.drawPolygon(arr);                                   // arrow outside, pointing in
+    QFont f = p.font(); f.setBold(true); f.setPixelSize(22); p.setFont(f);
+    p.drawText(QRectF(36, 12, 28, 30), Qt::AlignCenter, "R");
+    return QIcon(pm);
+}
+
+// put R Dim in Dimension toolbar, Tools > Dimension menu and the Dimension tray, with shortcut
+void LC_RDim::setupUi(int tries)
+{
+    QAction *act = nullptr;
+    for (QAction *a : findChildren<QAction *>())
+        if (a->text() == tr("R Dim")) { act = a; break; }
+    QMainWindow *mw = nullptr;
+    for (QWidget *w : QApplication::topLevelWidgets())
+        if ((mw = qobject_cast<QMainWindow *>(w))) break;
+    if (!act || !mw) {
+        if (tries < 20) QTimer::singleShot(500, this, [this, tries]() { setupUi(tries + 1); });
+        return;
+    }
+    act->setIcon(makeIcon());
+    act->setShortcut(QKeySequence("Ctrl+Shift+R"));
+    act->setToolTip(tr("R Dim (Ctrl+Shift+R)"));
+    mw->addAction(act);   // shortcut works anywhere in the window
+
+    if (QToolBar *tb = mw->findChild<QToolBar *>("dimension_toolbar"))
+        tb->addAction(act);
+    if (QMenu *m = mw->findChild<QMenu *>("dimension_menu"))
+        m->addAction(act);
+    if (QDockWidget *dock = mw->findChild<QDockWidget *>("dock_dimension")) {
+        if (QGridLayout *grid = dock->findChild<QGridLayout *>()) {
+            int cols = 1, iconSize = 24;
+            for (int i = 0; i < grid->count(); ++i) {
+                int r, c, rs, cs;
+                grid->getItemPosition(i, &r, &c, &rs, &cs);
+                cols = qMax(cols, c + 1);
+                if (QToolButton *b = qobject_cast<QToolButton *>(grid->itemAt(i)->widget()))
+                    iconSize = b->iconSize().width();
+            }
+            int n = grid->count();
+            QToolButton *btn = new QToolButton(dock);
+            btn->setDefaultAction(act);
+            btn->setIconSize(QSize(iconSize, iconSize));
+            grid->addWidget(btn, n / cols, n % cols);
+        }
+    }
 }
 
 // plugin API returns false (and 0) when a variable is missing or zero
