@@ -1,11 +1,15 @@
 // R Dim plugin v2 for LibreCAD 2.2.1.5 - Prabhat Castings (Dec 2026)
 // 2 clicks: 1) click on the arc/circle  2) click where the text goes.
-// Draws: line from centre through the arc out to click 2, arrow (or tick) on the arc,
+// Draws (as one block insert): line from centre through the arc out to click 2,
+// arrow outside the arc pointing in (or tick),
 // flat shoulder, "R<value>" flat on top.
 // Sizes and number format follow Current Drawing Preferences > Dimensions:
 // DIMTXT, DIMASZ, DIMTSZ, DIMGAP, DIMSCALE, DIMLFAC, DIMLUNIT, DIMDEC, DIMZIN, DIMDSEP.
 #include <QtMath>
 #include <QMessageBox>
+#include <QDir>
+#include <QFile>
+#include <QTextStream>
 #include <vector>
 #include <limits>
 #include "document_interface.h"
@@ -130,27 +134,29 @@ void LC_RDim::execComm(Document_Interface *doc, QWidget *parent, QString cmd)
         double la = qAtan2(bend.y() - c.y(), bend.x() - c.x());
         tip = QPointF(c.x() + r * qCos(la), c.y() + r * qSin(la));
 
-        // line from centre to bend
-        QPointF ls = c, le = bend;
-        doc->addLine(&ls, &le);
+        // ---- build everything as one block (single entity) ----
+        QString dxf;
+        auto f = [](double v) { return QString::number(v, 'f', 8); };
+        auto line = [&](QPointF a, QPointF b) {
+            dxf += "0\nLINE\n8\n0\n62\n256\n10\n" + f(a.x()) + "\n20\n" + f(a.y()) + "\n30\n0\n11\n"
+                 + f(b.x()) + "\n21\n" + f(b.y()) + "\n31\n0\n";
+        };
 
-        // arrow or tick at the arc, pointing outward to the arc (as LibreCAD radius dim)
+        // line from centre, through the arc, out to the bend point
+        line(c, bend);
+
+        // arrow outside the arc, tip on the arc pointing in to the centre (or tick)
         if (tick > 0) {
             QPointF tv(tick * qCos(la + M_PI / 4.0), tick * qSin(la + M_PI / 4.0));
-            QPointF t1 = tip - tv, t2 = tip + tv;
-            doc->addLine(&t1, &t2);
+            line(tip - tv, tip + tv);
         } else {
             double side = arrow / qCos(0.165);
-            QPointF b1(tip.x() - qCos(la + 0.165) * side, tip.y() - qSin(la + 0.165) * side);
-            QPointF b2(tip.x() - qCos(la - 0.165) * side, tip.y() - qSin(la - 0.165) * side);
-            std::vector<QPointF> tri { tip, b1, b2 };
-            doc->addLines(tri, true);
-            const int n = 10;   // fill with lines so it looks solid
-            for (int i = 1; i < n; ++i) {
-                QPointF q = b1 + (b2 - b1) * (double(i) / n);
-                QPointF s = tip;
-                doc->addLine(&s, &q);
-            }
+            QPointF b1(tip.x() + qCos(la + 0.165) * side, tip.y() + qSin(la + 0.165) * side);
+            QPointF b2(tip.x() + qCos(la - 0.165) * side, tip.y() + qSin(la - 0.165) * side);
+            dxf += "0\nSOLID\n8\n0\n62\n256\n10\n" + f(tip.x()) + "\n20\n" + f(tip.y()) + "\n30\n0\n"
+                   "11\n" + f(b1.x()) + "\n21\n" + f(b1.y()) + "\n31\n0\n"
+                   "12\n" + f(b2.x()) + "\n22\n" + f(b2.y()) + "\n32\n0\n"
+                   "13\n" + f(b2.x()) + "\n23\n" + f(b2.y()) + "\n33\n0\n";
         }
 
         // label as per preferences
@@ -162,16 +168,35 @@ void LC_RDim::execComm(Document_Interface *doc, QWidget *parent, QString cmd)
         if (dsep == 44) num.replace(QChar('.'), QChar(','));
         QString txt = "R" + num;
 
-        // flat shoulder toward the side the line is going
-        double dir = (bend.x() >= c.x()) ? 1.0 : -1.0;
+        // flat shoulder, text always on top of it
+        double dir = (bend.x() >= tip.x()) ? 1.0 : -1.0;
         double textW = txtH * 0.9 * txt.length();
         double shoulder = textW + 2.0 * gap;
-        QPointF ss = bend;
         QPointF se(bend.x() + dir * shoulder, bend.y());
-        doc->addLine(&ss, &se);
+        line(bend, se);
 
         QPointF tp(bend.x() + dir * shoulder / 2.0, bend.y() + gap);
-        doc->addText(txt, "standard", &tp, txtH, 0.0, DPI::HAlignCenter, DPI::VAlignBottom);
+        dxf += "0\nTEXT\n8\n0\n62\n256\n10\n" + f(tp.x()) + "\n20\n" + f(tp.y()) + "\n30\n0\n40\n" + f(txtH)
+             + "\n1\n" + txt + "\n7\nstandard\n72\n1\n73\n1\n11\n" + f(tp.x()) + "\n21\n" + f(tp.y()) + "\n31\n0\n";
+
+        QString path = QDir::tempPath() + "/RDIM.dxf";
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            QMessageBox::warning(parent, tr("R Dim"), tr("Cannot write temp file."));
+            return;
+        }
+        QTextStream ts(&file);
+        ts << "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n"
+              "0\nSECTION\n2\nENTITIES\n" << dxf << "0\nENDSEC\n0\nEOF\n";
+        file.close();
+
+        QString blk = doc->addBlockfromFromdisk(path);
+        QFile::remove(path);
+        if (blk.isEmpty()) {
+            QMessageBox::warning(parent, tr("R Dim"), tr("Could not create the dimension block."));
+            return;
+        }
+        doc->addInsert(blk, QPointF(0, 0), QPointF(1, 1), 0.0);
         doc->updateView();
     }
 }
