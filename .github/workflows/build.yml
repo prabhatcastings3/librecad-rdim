@@ -1,0 +1,30 @@
+name: Build FreeCAD Lite
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get FreeCAD 0.18.4 32-bit portable
+        run: |
+          curl -sSL -o fc.7z https://github.com/FreeCAD/FreeCAD/releases/download/0.18.4/FreeCAD-0.18.4.980bf90-WIN-x32-portable.7z
+          7z x -y fc.7z > /dev/null
+          ls
+      - name: Trim
+        run: bash trim.sh && du -sh FreeCAD
+      - name: Pack
+        run: |
+          mv FreeCAD FreeCAD-Lite
+          cp README.txt FreeCAD-Lite/
+          7z a -mx=7 FreeCAD-Lite-0.18.4-win32.7z FreeCAD-Lite > /dev/null
+          ls -la *.7z
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete lite -y --cleanup-tag || true
+          gh release create lite FreeCAD-Lite-0.18.4-win32.7z --title "FreeCAD Lite (0.18.4, 32/64-bit Windows)" --notes "Sketcher, Part Design, TechDraw + Quick Section button."
