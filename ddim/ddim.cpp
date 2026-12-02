@@ -297,8 +297,8 @@ void LC_DDim::execComm(Document_Interface *doc, QWidget *parent, QString cmd)
         };
 
         // diameter line: from the far side of the circle, through the centre, out to the bend
-        QPointF far(c.x() - r * qCos(la), c.y() - r * qSin(la));
-        line(far, bend);
+        QPointF farPt(c.x() - r * qCos(la), c.y() - r * qSin(la));
+        line(farPt, bend);
 
         // arrows inside the circle at both ends, tips on the circle pointing out (or ticks)
         auto arrowAt = [&](QPointF t, double baseDir) {
@@ -316,7 +316,7 @@ void LC_DDim::execComm(Document_Interface *doc, QWidget *parent, QString cmd)
                    "13\n" + f(b2.x()) + "\n23\n" + f(b2.y()) + "\n33\n0\n";
         };
         arrowAt(tip, la + M_PI);   // near side, base towards centre
-        arrowAt(far, la);          // far side, base towards centre
+        arrowAt(farPt, la);          // far side, base towards centre
 
         // label as per preferences
         QString num;
