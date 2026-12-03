@@ -4,3 +4,5 @@ _p = App.ParamGet("User parameter:BaseApp/Workbench/TechDrawWorkbench/Toolbar/Cu
 _p.SetString("Name", "Quick Section")
 _p.SetBool("Active", True)
 _p.SetString("TechDraw_QuickSection", "QuickSection")
+_p.SetString("TechDraw_CutLine", "QuickSection")
+_p.SetString("TechDraw_ComplexSection", "TechDraw")

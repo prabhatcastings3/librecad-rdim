@@ -18,3 +18,20 @@ class QuickSectionCmd:
 
 
 Gui.addCommand('TechDraw_QuickSection', QuickSectionCmd())
+
+
+class CutLineCmd:
+    def GetResources(self):
+        return {'Pixmap': os.path.join(App.getHomePath(), 'Mod', 'QuickSection', 'cutline.svg'),
+                'MenuText': 'Cut Line',
+                'ToolTip': 'Cut Line: select any view, draw your own polyline section line (for Complex Section)'}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None
+
+    def Activated(self):
+        import CutLineTool
+        CutLineTool.run()
+
+
+Gui.addCommand('TechDraw_CutLine', CutLineCmd())
