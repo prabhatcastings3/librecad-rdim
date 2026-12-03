@@ -15,7 +15,13 @@ jobs:
           7z x -y fc.7z > /dev/null
           ls
       - name: Trim
-        run: bash trim.sh && du -sh FreeCAD
+        run: |
+          find FreeCAD -type f \( -iname '*.pyd' -o -iname '*.dll' \) -printf '%f\n' > orig.txt
+          bash trim.sh && du -sh FreeCAD
+      - name: Check no kept file needs a removed DLL
+        run: |
+          pip install pefile
+          python3 checkdeps.py FreeCAD orig.txt
       - name: Pack
         run: |
           mv FreeCAD FreeCAD-Lite
@@ -27,4 +33,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete lite -y --cleanup-tag || true
-          gh release create lite FreeCAD-Lite-0.18.4-win32.7z --title "FreeCAD Lite (0.18.4, 32/64-bit Windows)" --notes "Sketcher, Part Design, TechDraw + Quick Section button."
+          gh release create lite FreeCAD-Lite-0.18.4-win32.7z --title "FreeCAD Lite (0.18.4, 32/64-bit Windows)" --notes "Simple UI: opens in Part Design, one Lite toolbar. Run FreeCAD-Lite.bat."
