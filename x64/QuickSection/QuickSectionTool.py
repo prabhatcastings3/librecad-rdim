@@ -7,6 +7,13 @@ from FreeCAD import Vector
 from PySide import QtGui, QtCore
 
 
+def _mw():
+    try:
+        return Gui.getMainWindow()
+    except Exception:
+        return None
+
+
 def _sel_view():
     for s in Gui.Selection.getSelectionEx():
         o = s.Object
@@ -63,7 +70,7 @@ def _next_symbol(doc):
 
 class Dlg(QtGui.QDialog):
     def __init__(self, view):
-        QtGui.QDialog.__init__(self, Gui.getMainWindow())
+        QtGui.QDialog.__init__(self, _mw())
         self.view = view
         self.choice = None
         self.setWindowTitle('Quick Section')
@@ -96,12 +103,12 @@ class Dlg(QtGui.QDialog):
 def run():
     view, subs = _sel_view()
     if view is None:
-        QtGui.QMessageBox.information(Gui.getMainWindow(), 'Quick Section',
+        QtGui.QMessageBox.information(_mw(), 'Quick Section',
                                       'Select a view on the drawing page first.')
         return
     page = _page_of(view)
     if page is None:
-        QtGui.QMessageBox.warning(Gui.getMainWindow(), 'Quick Section', 'View is not on a page.')
+        QtGui.QMessageBox.warning(_mw(), 'Quick Section', 'View is not on a page.')
         return
     d = Dlg(view)
     ex = getattr(d, 'exec', None) or d.exec_
@@ -145,6 +152,6 @@ def run():
         doc.commitTransaction()
     except Exception as e:
         doc.abortTransaction()
-        QtGui.QMessageBox.warning(Gui.getMainWindow(), 'Quick Section', 'Failed: %s' % e)
+        QtGui.QMessageBox.warning(_mw(), 'Quick Section', 'Failed: %s' % e)
         return
     doc.recompute()

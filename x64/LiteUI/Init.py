@@ -87,6 +87,15 @@ if os.environ.get("FREECAD_LITE") == "1":
         _apply_theme(_home, _brand)
         _lite.SetInt("ThemeVersion", LITE_THEME_VERSION)
 
+    # Hide rarely used toolbars and panels by preference (no Qt needed, works on every start)
+    _tbv = App.ParamGet("User parameter:BaseApp/MainWindow/Toolbars")
+    for _n in ("Macro", "Help", "Structure", "Macro recording", "B-Spline Tools", "Visual Helpers"):
+        _tbv.SetBool(_n, False)
+    _tbv.SetBool("Lite", True)
+    _tbv.SetBool("Quick Section", True)
+    for _d in ("PythonConsole", "ReportView", "SelectionView"):
+        App.ParamGet("User parameter:BaseApp/Preferences/DockWindows/" + _d).SetBool("Enabled", False)
+
     # Lite toolbar: only the everyday tools
     _tbs = App.ParamGet("User parameter:BaseApp/Workbench/Global/Toolbar")
     _tbs.RemGroup("Custom_Lite")

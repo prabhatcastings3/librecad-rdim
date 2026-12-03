@@ -7,6 +7,13 @@ from PySide import QtGui
 import QuickSectionTool as QS
 
 
+def _mw():
+    try:
+        return Gui.getMainWindow()
+    except Exception:
+        return None
+
+
 def _is_view(o):
     return o.isDerivedFrom('TechDraw::DrawViewPart') and not o.isDerivedFrom('TechDraw::DrawViewSection')
 
@@ -36,7 +43,7 @@ def run():
     if doc is None:
         return
     view, sk = _find(doc)
-    mw = Gui.getMainWindow()
+    mw = _mw()
     if view is None:
         QtGui.QMessageBox.information(mw, 'Complex Section', 'Select the drawing view (or its CutLine sketch) first.')
         return

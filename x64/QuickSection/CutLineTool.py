@@ -8,6 +8,13 @@ from FreeCAD import Vector
 from PySide import QtGui
 
 
+def _mw():
+    try:
+        return Gui.getMainWindow()
+    except Exception:
+        return None
+
+
 def _sel_view():
     for s in Gui.Selection.getSelectionEx():
         o = s.Object
@@ -28,7 +35,12 @@ def _bbox(view):
 
 
 def _show_3d():
-    mw = Gui.getMainWindow()
+    try:
+        Gui.activateView('Gui::View3DInventor', True)
+        return
+    except Exception:
+        pass
+    mw = _mw()
     mdi = mw.findChild(QtGui.QMdiArea)
     if mdi is None:
         return
@@ -41,7 +53,7 @@ def _show_3d():
 def run():
     view = _sel_view()
     if view is None:
-        QtGui.QMessageBox.information(Gui.getMainWindow(), 'Cut Line',
+        QtGui.QMessageBox.information(_mw(), 'Cut Line',
                                       'Select a view on the drawing page first (front, top, side, any).')
         return
     doc = view.Document
@@ -71,7 +83,7 @@ def run():
         doc.commitTransaction()
     except Exception as e:
         doc.abortTransaction()
-        QtGui.QMessageBox.warning(Gui.getMainWindow(), 'Cut Line', 'Failed: %s' % e)
+        QtGui.QMessageBox.warning(_mw(), 'Cut Line', 'Failed: %s' % e)
         return
     doc.recompute()
     _show_3d()

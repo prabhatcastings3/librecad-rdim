@@ -66,36 +66,94 @@ if os.environ.get("FREECAD_LITE") == "1":
 
     _wm = _Watermark()
 
-    def _lite_cleanup(*args):
+    _tries = [0]
+
+    def _main_window():
         try:
-            from PySide import QtGui, QtCore
-            mw = Gui.getMainWindow()
-            for tb in mw.findChildren(QtGui.QToolBar):
-                name = tb.objectName()
-                if name in LITE_HIDE_TB or tb.windowTitle() in LITE_HIDE_TB:
-                    tb.hide()
-                elif name == "Custom_Lite" or tb.windowTitle() == "Lite":
-                    tb.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
-                    tb.setIconSize(QtCore.QSize(26, 26))
-            for dw in mw.findChildren(QtGui.QDockWidget):
-                if dw.objectName() in LITE_HIDE_DOCK or dw.windowTitle() in LITE_HIDE_DOCK:
-                    dw.hide()
-            for act in mw.menuBar().actions():
-                if act.text() in LITE_HIDE_MENU:
-                    act.setVisible(False)
+            return Gui.getMainWindow()
+        except Exception:
+            return None
+
+    def _lite_cleanup(*args):
+        from PySide import QtGui, QtCore
+        mw = _main_window()
+        if mw is None:
+            # GUI not ready to hand to Python yet: try again shortly (max 10 times)
+            _tries[0] += 1
+            if _tries[0] <= 10:
+                QtCore.QTimer.singleShot(1000, _lite_cleanup)
+            else:
+                App.Console.PrintLog("LiteUI: main window not available\n")
+            return
+        for step in (_style_toolbars, _hide_docks, _hide_menus):
+            try:
+                step(mw)
+            except Exception as e:
+                App.Console.PrintLog("LiteUI %s: %s\n" % (step.__name__, e))
+        try:
             _wm.install()
         except Exception as e:
-            App.Console.PrintWarning("LiteUI: %s\n" % e)
+            App.Console.PrintLog("LiteUI watermark: %s\n" % e)
+
+    def _style_toolbars(mw):
+        from PySide import QtGui, QtCore
+        tbs = mw.findChildren(QtGui.QToolBar)
+        lite = [tb for tb in tbs if tb.objectName() in ("Custom_Lite", "Lite") or tb.windowTitle() == "Lite"]
+        for tb in lite:
+            tb.show()
+            tb.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
+            tb.setIconSize(QtCore.QSize(26, 26))
+        if not lite:
+            # keep the full Part Design toolbars if the Lite toolbar is missing
+            return
+        for tb in tbs:
+            try:
+                if tb.objectName() in LITE_HIDE_TB or tb.windowTitle() in LITE_HIDE_TB:
+                    tb.hide()
+            except Exception:
+                pass
+
+    def _hide_docks(mw):
+        from PySide import QtGui
+        for dw in mw.findChildren(QtGui.QDockWidget):
+            try:
+                if dw.objectName() in LITE_HIDE_DOCK or dw.windowTitle() in LITE_HIDE_DOCK:
+                    dw.hide()
+            except Exception:
+                pass
+
+    def _hide_menus(mw):
+        for act in mw.menuBar().actions():
+            if act.text() in LITE_HIDE_MENU:
+                act.setVisible(False)
 
     def _lite_later(*args):
         try:
             from PySide import QtCore
-            QtCore.QTimer.singleShot(300, _lite_cleanup)
+            QtCore.QTimer.singleShot(800, _lite_cleanup)
         except Exception:
             pass
 
+    def _hook():
+        mw = _main_window()
+        if mw is None:
+            return False
+        try:
+            mw.workbenchActivated.connect(_lite_later)
+        except Exception as e:
+            App.Console.PrintLog("LiteUI hook: %s\n" % e)
+        return True
+
     try:
-        Gui.getMainWindow().workbenchActivated.connect(_lite_later)
+        from PySide import QtCore as _QC
+
+        def _start(n=[0]):
+            n[0] += 1
+            if _hook():
+                _lite_cleanup()
+            elif n[0] <= 10:
+                _QC.QTimer.singleShot(1000, _start)
+
+        _QC.QTimer.singleShot(1500, _start)
     except Exception as e:
-        App.Console.PrintWarning("LiteUI: %s\n" % e)
-    _lite_later()
+        App.Console.PrintLog("LiteUI start: %s\n" % e)
