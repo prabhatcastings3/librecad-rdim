@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:freecad="http://www.freecad.org/wiki/index.php?title=Svg_Namespace" width="420mm" height="297mm" viewBox="0 0 420 297">
+<g fill="none" stroke="#000000" stroke-linecap="round">
+<line x1="230.0" y1="284.5" x2="410.0" y2="284.5" stroke-width="0.35"/>
+<line x1="410.0" y1="284.5" x2="410.0" y2="244.5" stroke-width="0.35"/>
+<line x1="230.0" y1="284.5" x2="410.0" y2="284.5" stroke-width="0.35"/>
+<line x1="410.0" y1="7.5" x2="410.0" y2="284.5" stroke-width="0.35"/>
+<line x1="308.0" y1="265.5" x2="410.0" y2="265.5" stroke-width="0.35"/>
+<line x1="359.0" y1="284.5" x2="359.0" y2="274.5" stroke-width="0.35"/>
+<line x1="415.0" y1="2.5" x2="5.0" y2="2.5" stroke-width="0.35"/>
+<line x1="410.0" y1="7.5" x2="10.0" y2="7.5" stroke-width="0.35"/>
+<line x1="5.0" y1="2.5" x2="5.0" y2="289.5" stroke-width="0.35"/>
+<line x1="10.0" y1="7.5" x2="10.0" y2="284.5" stroke-width="0.35"/>
+<line x1="10.0" y1="246.0" x2="5.0" y2="246.0" stroke-width="0.35"/>
+<line x1="5.0" y1="196.0" x2="10.0" y2="196.0" stroke-width="0.35"/>
+<line x1="5.0" y1="96.0" x2="10.0" y2="96.0" stroke-width="0.35"/>
+<line x1="5.0" y1="146.0" x2="10.0" y2="146.0" stroke-width="0.35"/>
+<line x1="5.0" y1="289.5" x2="415.0" y2="289.5" stroke-width="0.35"/>
+<line x1="10.0" y1="284.5" x2="410.0" y2="284.5" stroke-width="0.35"/>
+<line x1="60.0" y1="289.5" x2="60.0" y2="284.5" stroke-width="0.35"/>
+<line x1="110.0" y1="284.5" x2="110.0" y2="289.5" stroke-width="0.35"/>
+<line x1="160.0" y1="289.5" x2="160.0" y2="284.5" stroke-width="0.35"/>
+<line x1="10.0" y1="46.0" x2="5.0" y2="46.0" stroke-width="0.35"/>
+<line x1="60.0" y1="7.5" x2="60.0" y2="2.5" stroke-width="0.35"/>
+<line x1="110.0" y1="2.5" x2="110.0" y2="7.5" stroke-width="0.35"/>
+<line x1="160.0" y1="7.5" x2="160.0" y2="2.5" stroke-width="0.35"/>
+<line x1="260.0" y1="7.5" x2="260.0" y2="2.5" stroke-width="0.35"/>
+<line x1="415.0" y1="289.5" x2="415.0" y2="2.5" stroke-width="0.35"/>
+<line x1="210.0" y1="289.5" x2="210.0" y2="284.5" stroke-width="0.35"/>
+<line x1="410.0" y1="96.0" x2="415.0" y2="96.0" stroke-width="0.35"/>
+<line x1="393.0" y1="284.5" x2="393.0" y2="274.5" stroke-width="0.35"/>
+<line x1="415.0" y1="146.0" x2="410.0" y2="146.0" stroke-width="0.35"/>
+<line x1="310.0" y1="2.5" x2="310.0" y2="7.5" stroke-width="0.35"/>
+<line x1="360.0" y1="7.5" x2="360.0" y2="2.5" stroke-width="0.35"/>
+<line x1="210.0" y1="2.5" x2="210.0" y2="7.5" stroke-width="0.35"/>
+<line x1="415.0" y1="46.0" x2="410.0" y2="46.0" stroke-width="0.35"/>
+<line x1="342.0" y1="274.5" x2="342.0" y2="265.5" stroke-width="0.35"/>
+<line x1="308.0" y1="274.5" x2="410.0" y2="274.5" stroke-width="0.35"/>
+<line x1="342.0" y1="269.545" x2="393.0" y2="269.545" stroke-width="0.35"/>
+<line x1="230.0" y1="251.5" x2="230.0" y2="284.5" stroke-width="0.35"/>
+<line x1="230.0" y1="251.5" x2="410.0" y2="251.5" stroke-width="0.35"/>
+<line x1="393.0" y1="251.5" x2="393.0" y2="274.5" stroke-width="0.35"/>
+<line x1="325.0" y1="284.5" x2="325.0" y2="274.5" stroke-width="0.35"/>
+<line x1="342.0" y1="284.5" x2="342.0" y2="274.5" stroke-width="0.35"/>
+<line x1="230.0" y1="284.5" x2="410.0" y2="284.5" stroke-width="0.35"/>
+<line x1="405.059" y1="276.432" x2="405.059" y2="281.869" stroke-width="0.35"/>
+<line x1="402.341" y1="279.15" x2="407.778" y2="279.15" stroke-width="0.35"/>
+<line x1="405.059" y1="280.452" x2="405.059" y2="277.848" stroke-width="0.35"/>
+<line x1="403.758" y1="279.15" x2="406.361" y2="279.15" stroke-width="0.35"/>
+<line x1="401.022" y1="279.15" x2="394.242" y2="279.15" stroke-width="0.35"/>
+<line x1="401.022" y1="276.432" x2="401.022" y2="281.869" stroke-width="0.35"/>
+<line x1="394.242" y1="277.848" x2="394.242" y2="280.452" stroke-width="0.35"/>
+<line x1="401.022" y1="281.869" x2="394.242" y2="280.452" stroke-width="0.35"/>
+<line x1="401.022" y1="276.432" x2="394.242" y2="277.848" stroke-width="0.35"/>
+<line x1="244.0" y1="265.5" x2="244.0" y2="284.5" stroke-width="0.35"/>
+<line x1="264.0" y1="284.5" x2="264.0" y2="265.5" stroke-width="0.35"/>
+<line x1="293.0" y1="284.5" x2="293.0" y2="265.5" stroke-width="0.35"/>
+<line x1="376.0" y1="284.5" x2="376.0" y2="274.5" stroke-width="0.35"/>
+<line x1="308.0" y1="258.5" x2="410.0" y2="258.5" stroke-width="0.35"/>
+<line x1="230.0" y1="265.5" x2="308.0" y2="265.5" stroke-width="0.35"/>
+<line x1="287.128" y1="269.5" x2="308.0" y2="269.5" stroke-width="0.35"/>
+<line x1="287.128" y1="269.5" x2="230.0" y2="269.5" stroke-width="0.35"/>
+<line x1="230.0" y1="279.5" x2="308.0" y2="279.5" stroke-width="0.35"/>
+<line x1="230.0" y1="274.5" x2="308.0" y2="274.5" stroke-width="0.35"/>
+<line x1="308.0" y1="284.5" x2="308.0" y2="251.5" stroke-width="0.35"/>
+<line x1="415.0" y1="196.0" x2="410.0" y2="196.0" stroke-width="0.35"/>
+<line x1="415.0" y1="246.0" x2="410.0" y2="246.0" stroke-width="0.35"/>
+<line x1="210.0" y1="289.5" x2="210.0" y2="284.5" stroke-width="0.35"/>
+<line x1="260.0" y1="289.5" x2="260.0" y2="284.5" stroke-width="0.35"/>
+<line x1="310.0" y1="289.5" x2="310.0" y2="284.5" stroke-width="0.35"/>
+<line x1="310.0" y1="289.5" x2="310.0" y2="284.5" stroke-width="0.35"/>
+<line x1="360.0" y1="289.5" x2="360.0" y2="284.5" stroke-width="0.35"/>
+<circle cx="405.059" cy="279.15" r="1.302" stroke-width="0.35"/>
+<circle cx="405.059" cy="279.15" r="2.718" stroke-width="0.35"/>
+<polyline points="6.667,294.5 6.667,294.5 6.667,294.5 6.667,294.5 6.667,294.5" stroke-width="0.5"/>
+<polyline points="6.667,196.0 8.167,196.0 8.167,96.0 6.667,96.0 6.667,196.0" stroke-width="0.5"/>
+</g>
+<g fill="#000000" stroke="none" font-family="osifont, Arial, sans-serif">
+<text x="6.667" y="171.684" font-size="2.593" text-anchor="start">D</text>
+<text x="6.667" y="221.684" font-size="2.593" text-anchor="start">E</text>
+<text x="6.667" y="271.684" font-size="2.593" text-anchor="start">F</text>
+<text x="6.667" y="121.684" font-size="2.593" text-anchor="start">C</text>
+<text x="34.583" y="287.684" font-size="2.593" text-anchor="start">1</text>
+<text x="84.167" y="287.684" font-size="2.593" text-anchor="start">2</text>
+<text x="134.167" y="287.684" font-size="2.593" text-anchor="start">3</text>
+<text x="184.167" y="287.684" font-size="2.593" text-anchor="start">4</text>
+<text x="6.667" y="71.684" font-size="2.593" text-anchor="start">B</text>
+<text x="6.667" y="21.684" font-size="2.593" text-anchor="start">A</text>
+<text x="134.167" y="5.684" font-size="2.593" text-anchor="start">3</text>
+<text x="84.167" y="5.684" font-size="2.593" text-anchor="start">2</text>
+<text x="34.583" y="5.684" font-size="2.593" text-anchor="start">1</text>
+<text x="234.167" y="5.684" font-size="2.593" text-anchor="start">5</text>
+<text x="411.667" y="121.684" font-size="2.593" text-anchor="start">C</text>
+<text x="411.667" y="171.684" font-size="2.593" text-anchor="start">D</text>
+<text x="184.167" y="5.684" font-size="2.593" text-anchor="start">4</text>
+<text x="284.167" y="5.684" font-size="2.593" text-anchor="start">6</text>
+<text x="334.167" y="5.684" font-size="2.593" text-anchor="start">7</text>
+<text x="384.167" y="5.684" font-size="2.593" text-anchor="start">8</text>
+<text x="411.667" y="21.684" font-size="2.593" text-anchor="start">A</text>
+<text x="411.667" y="71.684" font-size="2.593" text-anchor="start">B</text>
+<text x="334.167" y="287.684" font-size="2.593" text-anchor="start">7</text>
+<text x="284.167" y="287.684" font-size="2.593" text-anchor="start">6</text>
+<text x="234.167" y="287.684" font-size="2.593" text-anchor="start">5</text>
+<text x="384.167" y="287.684" font-size="2.593" text-anchor="start">8</text>
+<text x="411.667" y="221.684" font-size="2.593" text-anchor="start">E</text>
+<text x="393.428" y="253.128" font-size="1.852" text-anchor="start">Material</text>
+<text x="342.201" y="266.822" font-size="1.482" text-anchor="start">DRW file</text>
+<text x="316.05" y="276.646" font-size="2.1" text-anchor="middle">Format</text>
+<text x="365.763" y="281.36" font-size="3.704" text-anchor="start">mm</text>
+<text x="342.178" y="271.055" font-size="1.482" text-anchor="start">CAD file</text>
+<text x="237.078" y="272.531" font-size="2.1" text-anchor="middle">Drawn By</text>
+<text x="237.045" y="277.771" font-size="2.1" text-anchor="middle">Checked By</text>
+<text x="237.06" y="282.513" font-size="2.1" text-anchor="middle">Approved By</text>
+<text x="309.141" y="253.147" font-size="1.852" text-anchor="start">Part Name</text>
+<text x="309.345" y="260.204" font-size="1.852" text-anchor="start">Part No</text>
+<text x="309.196" y="268.189" font-size="2.1" text-anchor="start">Date Original</text>
+<text x="332.69" y="276.646" font-size="2.1" text-anchor="middle">Scale</text>
+<text x="350.252" y="276.646" font-size="2.1" text-anchor="middle">Page No</text>
+<text x="367.209" y="276.646" font-size="2.1" text-anchor="middle">Dimn are in</text>
+<text x="384.116" y="276.646" font-size="2.1" text-anchor="middle">Version</text>
+<text x="399.161" y="267.215" font-size="1.852" text-anchor="start">Mass</text>
+<text x="394.284" y="260.088" font-size="1.852" text-anchor="start">Quantity</text>
+<text x="253.411" y="268.189" font-size="2.1" text-anchor="middle">Name</text>
+<text x="274.423" y="268.189" font-size="2.1" text-anchor="start">Sign</text>
+<text x="298.292" y="268.189" font-size="2.1" text-anchor="start">Date</text>
+<text x="314.392" y="281.36" font-size="3.704" text-anchor="start">A3</text>
+<text x="269" y="260.5" font-size="5" text-anchor="middle">PRABHAT CASTINGS II</text>
+<text freecad:editable="PartName" x="330" y="257.8" font-size="3.5" text-anchor="start"><tspan>-</tspan></text>
+<text freecad:editable="PartNo" x="330" y="264.6" font-size="3.5" text-anchor="start"><tspan>-</tspan></text>
+<text freecad:editable="Material" x="401.5" y="257.8" font-size="2.8" text-anchor="middle"><tspan>-</tspan></text>
+<text freecad:editable="Quantity" x="401.5" y="264.6" font-size="2.8" text-anchor="middle"><tspan>-</tspan></text>
+<text freecad:editable="Mass" x="401.5" y="273.0" font-size="2.8" text-anchor="middle"><tspan>-</tspan></text>
+<text freecad:editable="DateOriginal" x="310" y="273.4" font-size="3.0" text-anchor="start"><tspan>-</tspan></text>
+<text freecad:editable="DrwFile" x="352" y="269.0" font-size="2.5" text-anchor="start"><tspan>-</tspan></text>
+<text freecad:editable="CadFile" x="352" y="273.9" font-size="2.5" text-anchor="start"><tspan>-</tspan></text>
+<text freecad:editable="Scale" x="333.5" y="283.0" font-size="3.5" text-anchor="middle"><tspan>1:1</tspan></text>
+<text freecad:editable="Page" x="350.6" y="283.0" font-size="3.5" text-anchor="middle"><tspan>1 / 1</tspan></text>
+<text freecad:editable="Version" x="384.5" y="283.0" font-size="3.5" text-anchor="middle"><tspan>-</tspan></text>
+<text freecad:editable="DrawnName" x="245" y="273.6" font-size="2.8" text-anchor="start"><tspan>-</tspan></text>
+<text freecad:editable="DrawnSign" x="266" y="273.6" font-size="2.8" text-anchor="start"><tspan> </tspan></text>
+<text freecad:editable="DrawnDate" x="300.5" y="273.6" font-size="2.5" text-anchor="middle"><tspan>-</tspan></text>
+<text freecad:editable="CheckedName" x="245" y="278.6" font-size="2.8" text-anchor="start"><tspan>-</tspan></text>
+<text freecad:editable="CheckedSign" x="266" y="278.6" font-size="2.8" text-anchor="start"><tspan> </tspan></text>
+<text freecad:editable="CheckedDate" x="300.5" y="278.6" font-size="2.5" text-anchor="middle"><tspan>-</tspan></text>
+<text freecad:editable="ApprovedName" x="245" y="283.5" font-size="2.8" text-anchor="start"><tspan>-</tspan></text>
+<text freecad:editable="ApprovedSign" x="266" y="283.5" font-size="2.8" text-anchor="start"><tspan> </tspan></text>
+<text freecad:editable="ApprovedDate" x="300.5" y="283.5" font-size="2.5" text-anchor="middle"><tspan>-</tspan></text>
+</g></svg>

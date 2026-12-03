@@ -29,3 +29,8 @@ if os.environ.get("FREECAD_LITE") == "1":
                    ("TechDraw_Dimension", "TechDraw"),
                    ("TechDraw_QuickSection", "QuickSection")]:
         _t.SetString(_c, _m)
+    # Company templates: A3 landscape default, A3 portrait process drawing
+    _tdir = os.path.join(App.getHomePath(), "Mod", "LiteUI", "Templates")
+    _f = App.ParamGet("User parameter:BaseApp/Preferences/Mod/TechDraw/Files")
+    _f.SetString("TemplateDir", _tdir)
+    _f.SetString("TemplateFile", os.path.join(_tdir, "A3_Landscape_PrabhatCastings.svg"))
