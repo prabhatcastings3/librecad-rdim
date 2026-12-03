@@ -1,36 +1,123 @@
-# LiteUI for FreeCAD Lite x64 (1.1.3). Only acts when started with FreeCAD-Lite.bat,
-# so it never changes the settings of a normal FreeCAD install.
+# LiteUI for FreeCAD Lite x64 (1.1.3) - Built by A.S.P.
+# Only acts when started with FreeCAD-Lite.bat, so a normal FreeCAD install is never changed.
 import os
 import FreeCAD as App
 
+LITE_THEME_VERSION = 1
+
+
+def _hexcol(h):
+    """'#rrggbb' -> FreeCAD packed RGBA unsigned"""
+    h = h.lstrip("#")
+    return (int(h, 16) << 8) | 0xFF
+
+
+def _apply_cfg(path):
+    """Copy every value of a FreeCAD preference-pack .cfg into the user parameters."""
+    import xml.etree.ElementTree as ET
+    root = ET.parse(path).getroot().find("FCParamGroup")  # Root
+
+    def walk(el, grp_path):
+        for ch in el:
+            if ch.tag == "FCParamGroup":
+                walk(ch, grp_path + "/" + ch.get("Name"))
+                continue
+            g = App.ParamGet("User parameter:" + grp_path.lstrip("/"))
+            n = ch.get("Name")
+            if ch.tag == "FCUInt":
+                g.SetUnsigned(n, int(ch.get("Value")))
+            elif ch.tag == "FCInt":
+                g.SetInt(n, int(ch.get("Value")))
+            elif ch.tag == "FCBool":
+                g.SetBool(n, ch.get("Value") == "1")
+            elif ch.tag == "FCFloat":
+                g.SetFloat(n, float(ch.get("Value")))
+            elif ch.tag == "FCText":
+                g.SetString(n, ch.text or "")
+
+    walk(root, "")
+
+
+def _apply_theme(home, brand):
+    dark = os.path.join(home, "data", "Gui", "PreferencePacks", "FreeCAD Dark", "FreeCAD Dark.cfg")
+    if os.path.exists(dark):
+        try:
+            _apply_cfg(dark)
+        except Exception as e:
+            App.Console.PrintWarning("LiteUI theme: %s\n" % e)
+    mw = App.ParamGet("User parameter:BaseApp/Preferences/MainWindow")
+    mw.SetString("StyleSheet", "FreeCAD.qss")
+    mw.SetString("Theme", "ASP Graphite")
+    mw.SetString("ThemeStyleParametersFile", os.path.join(brand, "ASP Graphite.yaml").replace("\\", "/"))
+    th = App.ParamGet("User parameter:BaseApp/Preferences/Themes")
+    th.SetUnsigned("ThemeAccentColor1", _hexcol("#f5a623"))  # amber
+    th.SetUnsigned("ThemeAccentColor2", _hexcol("#ffc861"))
+    th.SetUnsigned("ThemeAccentColor3", _hexcol("#c77f0a"))
+    v = App.ParamGet("User parameter:BaseApp/Preferences/View")
+    v.SetBool("Simple", False)
+    v.SetBool("Gradient", True)
+    v.SetBool("RadialGradient", False)
+    v.SetUnsigned("BackgroundColor", _hexcol("#1e2228"))
+    v.SetUnsigned("BackgroundColor2", _hexcol("#3a414c"))  # top
+    v.SetUnsigned("BackgroundColor3", _hexcol("#121519"))  # bottom
+    v.SetUnsigned("SelectionColor", _hexcol("#f5a623"))
+    v.SetUnsigned("HighlightColor", _hexcol("#ffd27a"))
+    v.SetUnsigned("DefaultShapeColor", _hexcol("#9aaec4"))  # steel blue parts
+    v.SetBool("ShowFPS", False)
+    t = App.ParamGet("User parameter:BaseApp/Preferences/TreeView")
+    t.SetUnsigned("TreeActiveColor", _hexcol("#6b4a12"))
+    t.SetUnsigned("TreeEditColor", _hexcol("#c77f0a"))
+    App.ParamGet("User parameter:BaseApp/Preferences/NaviCube").SetUnsigned("Color", _hexcol("#cfd5dc"))
+
+
 if os.environ.get("FREECAD_LITE") == "1":
+    _home = App.getHomePath()
+    _brand = os.path.join(_home, "Mod", "LiteUI", "brand")
+
     App.ParamGet("User parameter:BaseApp/Preferences/General").SetString("AutoloadModule", "PartDesignWorkbench")
-    App.ParamGet("User parameter:BaseApp/Preferences/Workbenches").SetString(
-        "Disabled",
-        "MeshWorkbench,SpreadsheetWorkbench,DraftWorkbench,StartWorkbench,WebWorkbench,"
-        "MaterialWorkbench,TestWorkbench,InspectionWorkbench,OpenSCADWorkbench")
-    App.ParamGet("User parameter:BaseApp/Preferences/Workbenches").SetString(
-        "Ordered", "PartDesignWorkbench,SketcherWorkbench,TechDrawWorkbench,PartWorkbench")
+    _wb = App.ParamGet("User parameter:BaseApp/Preferences/Workbenches")
+    _wb.SetString("Disabled",
+                  "MeshWorkbench,SpreadsheetWorkbench,DraftWorkbench,StartWorkbench,WebWorkbench,"
+                  "MaterialWorkbench,TestWorkbench,InspectionWorkbench,OpenSCADWorkbench,PartWorkbench")
+    _wb.SetString("Ordered", "PartDesignWorkbench,SketcherWorkbench,TechDrawWorkbench")
+
+    # Theme: applied once (the user can still change it later in Preferences)
+    _lite = App.ParamGet("User parameter:BaseApp/Preferences/Lite")
+    if _lite.GetInt("ThemeVersion", 0) < LITE_THEME_VERSION:
+        _apply_theme(_home, _brand)
+        _lite.SetInt("ThemeVersion", LITE_THEME_VERSION)
+
+    # Lite toolbar: only the everyday tools
+    _tbs = App.ParamGet("User parameter:BaseApp/Workbench/Global/Toolbar")
+    _tbs.RemGroup("Custom_Lite")
     _t = App.ParamGet("User parameter:BaseApp/Workbench/Global/Toolbar/Custom_Lite")
     _t.SetString("Name", "Lite")
     _t.SetBool("Active", True)
-    for _c, _m in [("PartDesign_Body", "PartDesign"),
-                   ("PartDesign_NewSketch", "PartDesign"),
-                   ("PartDesign_Pad", "PartDesign"),
-                   ("PartDesign_Pocket", "PartDesign"),
-                   ("PartDesign_Hole", "PartDesign"),
-                   ("PartDesign_Revolution", "PartDesign"),
-                   ("PartDesign_Fillet", "PartDesign"),
-                   ("PartDesign_Chamfer", "PartDesign"),
-                   ("PartDesign_Mirrored", "PartDesign"),
-                   ("Std_Measure", "Std"),
-                   ("TechDraw_PageDefault", "TechDraw"),
-                   ("TechDraw_View", "TechDraw"),
-                   ("TechDraw_Dimension", "TechDraw"),
-                   ("TechDraw_QuickSection", "QuickSection")]:
-        _t.SetString(_c, _m)
+    _sep = [0]
+
+    def _s():
+        _sep[0] += 1
+        _t.SetString("Separator%d" % _sep[0], "Separator")
+
+    for _grp in (("PartDesign_Body", "PartDesign_NewSketch"),
+                 ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Hole",
+                  "PartDesign_Revolution", "PartDesign_Groove"),
+                 ("PartDesign_Fillet", "PartDesign_Chamfer"),
+                 ("PartDesign_Mirrored", "PartDesign_LinearPattern", "PartDesign_PolarPattern",
+                  "PartDesign_Plane"),
+                 ("Std_Measure",),
+                 ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_View",
+                  "TechDraw_Dimension", "TechDraw_QuickSection")):
+        if _sep[0] or _grp[0] != "PartDesign_Body":
+            _s()
+        for _c in _grp:
+            _m = _c.split("_")[0]
+            if _c == "TechDraw_QuickSection":
+                _m = "QuickSection"
+            _t.SetString(_c, _m)
+
     # Company templates: A3 landscape default, A3 portrait process drawing
-    _tdir = os.path.join(App.getHomePath(), "Mod", "LiteUI", "Templates")
+    _tdir = os.path.join(_home, "Mod", "LiteUI", "Templates")
     _f = App.ParamGet("User parameter:BaseApp/Preferences/Mod/TechDraw/Files")
     _f.SetString("TemplateDir", _tdir)
     _f.SetString("TemplateFile", os.path.join(_tdir, "A3_Landscape_PrabhatCastings.svg"))

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Branding>
+  <WindowTitle>FreeCAD Lite · Built by A.S.P.</WindowTitle>
+  <WindowIcon>Mod/LiteUI/brand/icon.png</WindowIcon>
+  <ProgramLogo>Mod/LiteUI/brand/badge.png</ProgramLogo>
+  <AboutImage>Mod/LiteUI/brand/about.png</AboutImage>
+  <SplashScreen>Mod/LiteUI/brand/splash.png</SplashScreen>
+  <SplashAlignment>Bottom|Left</SplashAlignment>
+  <SplashTextColor>#00000000</SplashTextColor>
+  <SplashWarningColor>#00000000</SplashWarningColor>
+  <SplashInfoColor>#BEC4CC</SplashInfoColor>
+  <StartWorkbench>PartDesignWorkbench</StartWorkbench>
+</Branding>

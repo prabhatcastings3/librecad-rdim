@@ -60,12 +60,38 @@ DEV_EXE = ("ccx gmsh dot unflatten androiddeployqt androiddeployqt6 androidtestr
 for e in DEV_EXE:
     rm("bin/%s.exe" % e)
 
+
+# 3b. Lite v2 (A.S.P.): Qt developer copy, unused Python packages, caches, extra translations
+for x in ("lib/qt6/bin", "lib/qt6/metatypes", "lib/qt6/sbom", "lib/qt6/mkspecs", "lib/qt6/qml",
+          "lib/qt6/*.exe", "lib/qt6/*.pdb", "lib/qt6/plugins/qmlls", "lib/qt6/plugins/qmltooling",
+          "lib/qt6/plugins/qmllint", "lib/qt6/plugins/designer", "lib/qt6/plugins/sqldrivers",
+          "lib/qt6/plugins/help", "share/locale"):
+    rm(x)
+for pk in ("numpy", "numpy.libs", "numpy-*", "contourpy", "contourpy-*", "opencamlib", "opencamlib-*",
+           "pip", "pip-*", "PySide6/*.pyi", "PySide6/Qt3D*", "PySide6/QtQuick*", "PySide6/QtQml*",
+           "PySide6/QtCharts*", "PySide6/QtGraphs*", "PySide6/QtDataVisualization*", "PySide6/QtMultimedia*",
+           "PySide6/QtDesigner*", "PySide6/QtSql*", "PySide6/QtHelp*", "PySide6/QtAxContainer*",
+           "PySide6/QtDBus*", "PySide6/QtExampleIcons*", "PySide6/QtWebEngine*", "PySide6/QtPdf*",
+           "PySide6/QtLocation*", "PySide6/QtPositioning*", "PySide6/QtBluetooth*", "PySide6/QtNfc*",
+           "PySide6/QtSerial*", "PySide6/QtSensors*", "PySide6/QtSpatialAudio*", "PySide6/QtTextToSpeech*",
+           "PySide6/QtRemoteObjects*", "PySide6/QtScxml*", "PySide6/QtStateMachine*",
+           "PySide6/QtHttpServer*", "PySide6/QtWebSockets*", "PySide6/QtWebChannel*", "PySide6/QtWebView*"):
+    rm(SP + pk)
+for x in ("Mod/PartDesign/WizardShaft", "Mod/MeshPart/MeshFlatteningCommand.py"):
+    rm(x)
+for d, ds, _ in os.walk(R, topdown=False):
+    for n in ds:
+        if n == "__pycache__":
+            shutil.rmtree(os.path.join(d, n), ignore_errors=True)
+
 # 4. Big DLL families: delete only if nothing kept links to them
 CAND = ("vtk*", "gmsh*", "libclang*", "avcodec*", "avformat*", "avutil*", "avdevice*", "avfilter*", "swscale*",
         "swresample*", "postproc*", "libx265*", "x265*", "svtav1*", "aom*", "dav1d*", "openh264*", "libvpx*",
         "smesh*", "smds*", "stdmeshers*", "driver*", "mefisto*", "netgen*", "nglib*", "med*", "hdf5*", "pcl_*",
         "flann*", "openblas*", "libgfortran*", "liblapack*", "libblas*", "libcblas*", "tkivtk*", "opencv*",
-        "libopenblas*", "ifc*", "tbb*", "mkl*")
+        "libopenblas*", "ifc*", "tbb*", "mkl*", "qt6quick*", "qt6qml*", "qt6designer*",
+        "qt63d*", "qt6charts*", "qt6datavis*", "qt6graphs*", "qt6multimedia*", "qt6pdf*", "qt6shadertools*",
+        "qt6labs*", "qt6sql*", "qt6help*", "qt6webengine*", "qt6location*", "qt6positioning*")
 bindir = os.path.join(R, "bin")
 pe_files = []
 for d, _, fs in os.walk(R):
