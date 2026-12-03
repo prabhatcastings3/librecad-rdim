@@ -108,12 +108,12 @@ if os.environ.get("FREECAD_LITE") == "1":
                  ("Std_Measure",),
                  ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_View",
                   "TechDraw_Dimension", "TechDraw_QuickSection", "TechDraw_CutLine",
-                  "TechDraw_ComplexSection")):
+                  "TechDraw_LiteComplexSection")):
         if _sep[0] or _grp[0] != "PartDesign_Body":
             _s()
         for _c in _grp:
             _m = _c.split("_")[0]
-            if _c in ("TechDraw_QuickSection", "TechDraw_CutLine"):
+            if _c in ("TechDraw_QuickSection", "TechDraw_CutLine", "TechDraw_LiteComplexSection"):
                 _m = "QuickSection"
             _t.SetString(_c, _m)
 

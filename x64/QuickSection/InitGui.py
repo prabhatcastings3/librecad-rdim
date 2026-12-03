@@ -35,3 +35,20 @@ class CutLineCmd:
 
 
 Gui.addCommand('TechDraw_CutLine', CutLineCmd())
+
+
+class LiteComplexSectionCmd:
+    def GetResources(self):
+        return {'Pixmap': os.path.join(App.getHomePath(), 'Mod', 'QuickSection', 'cutline.svg').replace('cutline', 'complexsection'),
+                'MenuText': 'Complex Section',
+                'ToolTip': 'Complex Section: select the view (or its Cut Line), pick direction, done'}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None
+
+    def Activated(self):
+        import ComplexSectionTool
+        ComplexSectionTool.run()
+
+
+Gui.addCommand('TechDraw_LiteComplexSection', LiteComplexSectionCmd())
