@@ -1,5 +1,5 @@
 FreeCAD Lite x64 - Built by A.S.P.
-From FreeCAD 1.1.3, trimmed, with its own look. 64-bit Windows 10/11 only. No install.
+From FreeCAD 1.1.4, trimmed, with its own look. 64-bit Windows 10/11 only. No install.
 
 Run: FreeCAD-Lite.bat (first run puts a "FreeCAD Lite" shortcut on your desktop).
 Uses its own "user" settings folder; your normal FreeCAD is not touched.

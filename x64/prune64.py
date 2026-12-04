@@ -1,4 +1,4 @@
-# Trim FreeCAD 1.1.3 Windows x64 portable to a Lite build
+# Trim FreeCAD 1.1.4 Windows x64 portable to a Lite build
 import os, sys, shutil, glob, fnmatch
 import pefile
 

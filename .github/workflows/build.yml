@@ -9,11 +9,11 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Get FreeCAD 1.1.3 x64 portable
+      - name: Get FreeCAD 1.1.4 x64 portable
         run: |
-          curl -sSL -o fc.7z https://github.com/FreeCAD/FreeCAD/releases/download/1.1.3/FreeCAD_1.1.3-Windows-x86_64-py311.7z
+          curl -sSL -o fc.7z https://github.com/FreeCAD/FreeCAD/releases/download/1.1.4/FreeCAD_1.1.4-Windows-x86_64-py311.7z
           7z x -y fc.7z > /dev/null && rm fc.7z
-          mv FreeCAD_1.1.3-Windows-x86_64-py311 FreeCAD-Lite-x64
+          mv FreeCAD_1.1.4-Windows-x86_64-py311 FreeCAD-Lite-x64
           du -sh FreeCAD-Lite-x64
       - name: Trim
         run: |
@@ -29,11 +29,11 @@ jobs:
         run: python3 checkdeps.py FreeCAD-Lite-x64 orig.txt
       - name: Pack
         run: |
-          7z a -mx=9 -mmt=on FreeCAD-Lite-x64-1.1.3.7z FreeCAD-Lite-x64 > /dev/null
+          7z a -mx=9 -mmt=on FreeCAD-Lite-x64-1.1.4.7z FreeCAD-Lite-x64 > /dev/null
           ls -la *.7z
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete lite-x64 -y --cleanup-tag || true
-          gh release create lite-x64 FreeCAD-Lite-x64-1.1.3.7z --target freecad-lite-x64 --title "FreeCAD Lite x64 (from 1.1.3)" --notes "FreeCAD Lite x64 - Built by A.S.P. New graphite and amber look, trimmed tools, A3 company templates, Quick Section, Cut Line + Complex Section (custom polyline sections from any view). Run FreeCAD-Lite.bat."
+          gh release delete lite-x64-1.1.4 -y --cleanup-tag || true
+          gh release create lite-x64-1.1.4 FreeCAD-Lite-x64-1.1.4.7z --target freecad-lite-x64 --title "FreeCAD Lite x64 (from 1.1.4)" --notes "FreeCAD Lite x64 - Built by A.S.P. New graphite and amber look, trimmed tools, A3 company templates, Quick Section, Cut Line + Complex Section (custom polyline sections from any view). Run FreeCAD-Lite.bat."
