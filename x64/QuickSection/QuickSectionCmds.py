@@ -70,3 +70,20 @@ class LiteSectionCmd:
 
 
 Gui.addCommand('TechDraw_LiteSection', LiteSectionCmd())
+
+
+class TwoViewCmd:
+    def GetResources(self):
+        return {'Pixmap': os.path.join(App.getHomePath(), 'Mod', 'QuickSection', 'twoview.svg'),
+                'MenuText': '2 Views to 3D',
+                'ToolTip': '2 Views to 3D: pick front + top (or side) as sketch or DXF, get a 3D solid'}
+
+    def IsActive(self):
+        return True
+
+    def Activated(self):
+        import TwoViewTo3D
+        TwoViewTo3D.run()
+
+
+Gui.addCommand('Part_LiteTwoView', TwoViewCmd())

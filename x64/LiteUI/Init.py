@@ -108,7 +108,7 @@ if os.environ.get("FREECAD_LITE") == "1":
         _sep[0] += 1
         _t.SetString("Separator%d" % _sep[0], "Separator")
 
-    for _grp in (("PartDesign_Body", "PartDesign_NewSketch"),
+    for _grp in (("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
                  ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Hole",
                   "PartDesign_Revolution", "PartDesign_Groove"),
                  ("PartDesign_Fillet", "PartDesign_Chamfer"),
@@ -121,7 +121,7 @@ if os.environ.get("FREECAD_LITE") == "1":
             _s()
         for _c in _grp:
             _m = _c.split("_")[0]
-            if _c == "TechDraw_LiteSection":
+            if _c in ("TechDraw_LiteSection", "Part_LiteTwoView"):
                 _m = "QuickSection"
             _t.SetString(_c, _m)
 
