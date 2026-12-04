@@ -61,6 +61,67 @@ def _load_dxf(doc, path):
     return f
 
 
+def _scale_factor(txt):
+    t = txt.replace(' ', '')
+    try:
+        a, b = t.split(':')
+        return float(b) / float(a)
+    except Exception:
+        return 1.0
+
+
+def _load_pdf(doc, path, scale_txt, page_no):
+    import PdfVector
+    with open(path, 'rb') as fh:
+        paths, wh = PdfVector.read_page(fh.read(), page_no)
+    views = PdfVector.split_views(paths, wh)
+    if not views:
+        raise RuntimeError('No drawing lines found. Is this PDF made from CAD (not scanned)?')
+    k = 25.4 / 72.0 * _scale_factor(scale_txt)
+    snap = {}
+
+    def V(p):
+        key = (round(p[0] * k, 3), round(p[1] * k, 3))
+        if key not in snap:
+            snap[key] = Vector(key[0], key[1], 0)
+        return snap[key]
+
+    made = []
+    base = os.path.splitext(os.path.basename(path))[0]
+    for n, (group, bb) in enumerate(views[:9]):
+        edges = []
+        for sp in group:
+            for seg in sp:
+                try:
+                    if seg[0] == 'L':
+                        a, b = V(seg[1]), V(seg[2])
+                        if (a - b).Length > 1e-4:
+                            edges.append(Part.LineSegment(a, b).toShape())
+                    else:
+                        c = Part.BezierCurve()
+                        c.setPoles([V(seg[1]), Vector(seg[2][0] * k, seg[2][1] * k, 0),
+                                    Vector(seg[3][0] * k, seg[3][1] * k, 0), V(seg[4])])
+                        edges.append(c.toShape())
+                except Exception:
+                    pass
+        if not edges:
+            continue
+        cx = (bb[0] + bb[2]) / 2.0 / wh[0]
+        cy = (bb[1] + bb[3]) / 2.0 / wh[1]
+        where = ('top' if cy > 0.55 else 'bottom' if cy < 0.45 else 'middle') + '-' + \
+                ('left' if cx < 0.45 else 'right' if cx > 0.55 else 'centre')
+        f = doc.addObject('Part::Feature', 'PDFView')
+        f.Label = 'PDF view %d  %.0fx%.0f mm  %s' % (n + 1, (bb[2] - bb[0]) * k, (bb[3] - bb[1]) * k, where)
+        f.Shape = Part.Compound(edges)
+        made.append(f)
+    doc.recompute()
+    try:
+        Gui.SendMsgToActiveView('ViewFit')
+    except Exception:
+        pass
+    return made
+
+
 def _face(obj, flip=None):
     shp = obj.Shape.copy()
     if obj.isDerivedFrom('Sketcher::SketchObject') or obj.isDerivedFrom('Part::Part2DObject'):
@@ -70,7 +131,11 @@ def _face(obj, flip=None):
     elif flip == 'x':
         shp = shp.mirror(Vector(0, 0, 0), Vector(1, 0, 0))
     wires = []
-    for grp in Part.sortEdges(shp.Edges):
+    try:
+        groups = Part.sortEdges(shp.Edges, 0.05)
+    except Exception:
+        groups = Part.sortEdges(shp.Edges)
+    for grp in groups:
         w = Part.Wire(grp)
         if w.isClosed():
             wires.append(w)
@@ -136,8 +201,22 @@ class Dlg(QtGui.QDialog):
         self.doc = doc
         self.setWindowTitle('2 Views to 3D')
         lay = QtGui.QVBoxLayout(self)
-        lay.addWidget(QtGui.QLabel('Pick two views of the same part (sketch or DXF).\n'
+        lay.addWidget(QtGui.QLabel('Pick two views of the same part (PDF, DXF or sketch).\n'
                                    'Each view must have a closed outer outline. Holes inside are fine.'))
+        pl = QtGui.QHBoxLayout()
+        pb = QtGui.QPushButton('Load PDF (all views)...')
+        pb.clicked.connect(self.pdf)
+        pl.addWidget(pb)
+        pl.addWidget(QtGui.QLabel('Scale'))
+        self.scale = QtGui.QComboBox()
+        self.scale.setEditable(True)
+        self.scale.addItems(['1:1', '1:2', '1:5', '1:10', '2:1', '5:1'])
+        pl.addWidget(self.scale)
+        pl.addWidget(QtGui.QLabel('Page'))
+        self.page = QtGui.QSpinBox()
+        self.page.setRange(1, 999)
+        pl.addWidget(self.page)
+        lay.addLayout(pl)
         g = QtGui.QGridLayout()
         self.obj, self.typ = [], []
         for i, default in enumerate(('Front', 'Top')):
@@ -191,6 +270,23 @@ class Dlg(QtGui.QDialog):
             return
         self.fill()
         self.obj[k].setCurrentText(f.Label)
+
+    def pdf(self):
+        p = QtGui.QFileDialog.getOpenFileName(self, 'Drawing PDF', '', 'PDF (*.pdf)')
+        p = p[0] if isinstance(p, tuple) else p
+        if not p:
+            return
+        try:
+            made = _load_pdf(self.doc, p, self.scale.currentText(), self.page.value())
+        except Exception as e:
+            QtGui.QMessageBox.warning(self, '2 Views to 3D', 'PDF: %s' % e)
+            return
+        self.fill()
+        for k, f in enumerate(made[:2]):
+            self.obj[k].setCurrentText(f.Label)
+        QtGui.QMessageBox.information(self, '2 Views to 3D',
+                                      'Found %d view(s). Each is named with its size and place on the sheet.\n'
+                                      'Pick View 1 and View 2 and set Front / Top / Side.' % len(made))
 
     def get(self, k):
         i = self.obj[k].currentIndex()

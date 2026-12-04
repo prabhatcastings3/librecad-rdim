@@ -76,7 +76,7 @@ class TwoViewCmd:
     def GetResources(self):
         return {'Pixmap': os.path.join(App.getHomePath(), 'Mod', 'QuickSection', 'twoview.svg'),
                 'MenuText': '2 Views to 3D',
-                'ToolTip': '2 Views to 3D: pick front + top (or side) as sketch or DXF, get a 3D solid'}
+                'ToolTip': '2 Views to 3D: pick front + top (or side) as PDF, DXF or sketch, get a 3D solid'}
 
     def IsActive(self):
         return True
