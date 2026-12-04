@@ -81,12 +81,41 @@ _LITE_GROUPS = (("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
     ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_View",
      "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch"))
 
+def _cmd_icon(pix):
+    from PySide import QtGui, QtCore
+    import os
+    if not pix:
+        return QtGui.QIcon()
+    cands = [pix] if os.path.isabs(pix) else []
+    cands += [":/icons/%s.svg" % pix, ":/icons/%s.png" % pix, ":/icons/%s" % pix]
+    for p in cands:
+        if QtCore.QFile.exists(p):
+            return QtGui.QIcon(p)
+    return QtGui.QIcon()
+
+def _fallback_action(c, parent):
+    """Button with the command's own icon and name, runs the command."""
+    from PySide import QtGui
+    import FreeCADGui as Gui
+    text, tip, pix = c.split("_", 1)[1], c, ""
+    try:
+        info = Gui.Command.get(c).getInfo()
+        text = (info.get("menuText") or text).replace("&", "")
+        tip = info.get("toolTip") or text
+        pix = info.get("pixmap") or ""
+    except Exception as e:
+        App.Console.PrintLog("LiteUI info %s: %s\n" % (c, e))
+    a = QtGui.QAction(_cmd_icon(pix), text, parent)
+    a.setToolTip(tip)
+    a.triggered.connect(lambda checked=False, n=c: Gui.runCommand(n))
+    return a
+
 def _make_lite_toolbar(mw):
     """Build the Lite toolbar in code, so it always exists (the param way did not show)."""
     from PySide import QtGui, QtCore
     import FreeCADGui as Gui
     for tb in mw.findChildren(QtGui.QToolBar):
-        if tb.objectName() == "Lite" and tb.actions():
+        if tb.objectName() in ("Lite", "LiteToolbar") and tb.actions():
             tb.show()
             return
     for mod in ("PartDesignGui", "TechDrawGui", "MeasureGui", "QuickSectionCmds"):
@@ -94,15 +123,24 @@ def _make_lite_toolbar(mw):
             __import__(mod)
         except Exception as e:
             App.Console.PrintLog("LiteUI import %s: %s\n" % (mod, e))
-    tb = QtGui.QToolBar("Lite", mw)
-    tb.setObjectName("LiteToolbar")
-    tb.setWindowTitle("Lite")
-    mw.addToolBar(QtCore.Qt.TopToolBarArea, tb)
-    if hasattr(mw, "insertToolBarBreak"):
-        mw.insertToolBarBreak(tb)
     known = Gui.listCommands() if hasattr(Gui, "listCommands") else []
+
+    def new_bar(title, name):
+        bar = QtGui.QToolBar(title, mw)
+        bar.setObjectName(name)
+        bar.setWindowTitle(title)
+        if hasattr(mw, "addToolBarBreak"):
+            mw.addToolBarBreak(QtCore.Qt.TopToolBarArea)
+        mw.addToolBar(QtCore.Qt.TopToolBarArea, bar)
+        return bar
+
+    tb = new_bar("Lite", "LiteToolbar")
     first = True
     for grp in _LITE_GROUPS:
+        if grp[0] == "TechDraw_PageDefault":
+            tb.show()
+            tb = new_bar("Lite Drawing", "LiteDrawingToolbar")
+            first = True
         if not first:
             tb.addSeparator()
         first = False
@@ -117,9 +155,7 @@ def _make_lite_toolbar(mw):
             except Exception as e:
                 App.Console.PrintLog("LiteUI action %s: %s\n" % (c, e))
             if not added and (not known or c in known):
-                a = QtGui.QAction(c.split("_", 1)[1], tb)
-                a.triggered.connect(lambda checked=False, n=c: Gui.runCommand(n))
-                tb.addAction(a)
+                tb.addAction(_fallback_action(c, tb))
     tb.show()
 
 def _lite_cleanup(*args):
