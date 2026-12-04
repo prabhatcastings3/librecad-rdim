@@ -72,6 +72,56 @@ def _main_window():
     except Exception:
         return None
 
+
+_LITE_GROUPS = (("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
+    ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Hole", "PartDesign_Revolution", "PartDesign_Groove"),
+    ("PartDesign_Fillet", "PartDesign_Chamfer"),
+    ("PartDesign_Mirrored", "PartDesign_LinearPattern", "PartDesign_PolarPattern", "PartDesign_Plane"),
+    ("Std_Measure",),
+    ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_View",
+     "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch"))
+
+def _make_lite_toolbar(mw):
+    """Build the Lite toolbar in code, so it always exists (the param way did not show)."""
+    from PySide import QtGui, QtCore
+    import FreeCADGui as Gui
+    for tb in mw.findChildren(QtGui.QToolBar):
+        if tb.objectName() == "Lite" and tb.actions():
+            tb.show()
+            return
+    for mod in ("PartDesignGui", "TechDrawGui", "MeasureGui", "QuickSectionCmds"):
+        try:
+            __import__(mod)
+        except Exception as e:
+            App.Console.PrintLog("LiteUI import %s: %s\n" % (mod, e))
+    tb = QtGui.QToolBar("Lite", mw)
+    tb.setObjectName("LiteToolbar")
+    tb.setWindowTitle("Lite")
+    mw.addToolBar(QtCore.Qt.TopToolBarArea, tb)
+    if hasattr(mw, "insertToolBarBreak"):
+        mw.insertToolBarBreak(tb)
+    known = Gui.listCommands() if hasattr(Gui, "listCommands") else []
+    first = True
+    for grp in _LITE_GROUPS:
+        if not first:
+            tb.addSeparator()
+        first = False
+        for c in grp:
+            added = False
+            try:
+                cmd = Gui.Command.get(c)
+                acts = cmd.getAction() if cmd else []
+                for a in acts or []:
+                    tb.addAction(a)
+                    added = True
+            except Exception as e:
+                App.Console.PrintLog("LiteUI action %s: %s\n" % (c, e))
+            if not added and (not known or c in known):
+                a = QtGui.QAction(c.split("_", 1)[1], tb)
+                a.triggered.connect(lambda checked=False, n=c: Gui.runCommand(n))
+                tb.addAction(a)
+    tb.show()
+
 def _lite_cleanup(*args):
     from PySide import QtGui, QtCore
     mw = _main_window()
@@ -83,7 +133,7 @@ def _lite_cleanup(*args):
         else:
             App.Console.PrintLog("LiteUI: main window not available\n")
         return
-    for step in (_style_toolbars, _hide_docks, _hide_menus):
+    for step in (_make_lite_toolbar, _style_toolbars, _hide_docks, _hide_menus):
         try:
             step(mw)
         except Exception as e:
