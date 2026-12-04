@@ -39,12 +39,22 @@ def _axes(view):
     return x, y, z
 
 
+def _num(q):
+    """FreeCAD 1.1.4 gives X / Y as Quantity (mm): take the plain number."""
+    try:
+        return float(q.Value)
+    except Exception:
+        try:
+            return float(q)
+        except Exception:
+            return 0.0
+
 def _view_xy(view):
-    bx, by = view.X, view.Y
+    bx, by = _num(view.X), _num(view.Y)
     for o in view.InList:
         if o.isDerivedFrom('TechDraw::DrawProjGroup'):
-            bx += o.X
-            by += o.Y
+            bx += _num(o.X)
+            by += _num(o.Y)
     return bx, by
 
 
@@ -154,7 +164,7 @@ class Picker(QtCore.QObject):
             self.marks.append(sc.addLine(q.x(), q.y(), sp.x(), sp.y(), pen))
         f = _rez()
         bx, by = _view_xy(self.view)
-        s = self.view.Scale or 1.0
+        s = _num(self.view.Scale) or 1.0
         u = (sp.x() / f - bx) / s
         v = (-sp.y() / f - by) / s
         self.pts.append(((u, v), QtCore.QPointF(sp)))
@@ -328,7 +338,7 @@ def make(view, kind, pts):
             dv.AnchorPoint = Vector(u0, v0, 0)
             dv.Radius = max(1.0, math.hypot(u1 - u0, v1 - v0))
             dv.ScaleType = 'Custom'
-            dv.Scale = (view.Scale or 1.0) * 2.0
+            dv.Scale = (_num(view.Scale) or 1.0) * 2.0
             dv.Reference = sym
             dv.Label = 'Detail %s' % sym
             bx, by = _view_xy(view)
