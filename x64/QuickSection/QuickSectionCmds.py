@@ -53,3 +53,20 @@ class LiteComplexSectionCmd:
 
 
 Gui.addCommand('TechDraw_LiteComplexSection', LiteComplexSectionCmd())
+
+
+class LiteSectionCmd:
+    def GetResources(self):
+        return {'Pixmap': os.path.join(App.getHomePath(), 'Mod', 'QuickSection', 'quicksection.svg'),
+                'MenuText': 'Section',
+                'ToolTip': 'Section: click a view, pick the type (full, half, offset, aligned, detail), click on the drawing'}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None
+
+    def Activated(self):
+        import SectionWizard
+        SectionWizard.run()
+
+
+Gui.addCommand('TechDraw_LiteSection', LiteSectionCmd())
