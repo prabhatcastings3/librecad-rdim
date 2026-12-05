@@ -103,3 +103,23 @@ class TwoViewCmd:
 
 
 Gui.addCommand('Part_LiteTwoView', TwoViewCmd())
+
+
+class Section3DCmd:
+    def GetResources(self):
+        return {'Pixmap': 'Part_Cut',
+                'MenuText': '3D Section',
+                'ToolTip': '3D Section: cut the 3D part with a plane to see inside. Linked: updates when the part changes. Delete it to go back.'}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None
+
+    def Activated(self):
+        import LiteCommon
+        def _go():
+            import Section3D
+            Section3D.run()
+        LiteCommon.guard('3D Section', _go)
+
+
+Gui.addCommand('Part_Lite3DSection', Section3DCmd())

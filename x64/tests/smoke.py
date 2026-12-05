@@ -158,5 +158,27 @@ except Exception as e:
     traceback.print_exc()
     check('sketch build', False, e)
 
+# 3D Section
+try:
+    import Section3D
+    d3 = App.newDocument('s3d')
+    bx = d3.addObject('Part::Box', 'Blk'); bx.Length = 100; bx.Width = 60; bx.Height = 40
+    cy = d3.addObject('Part::Cylinder', 'Hl'); cy.Radius = 10; cy.Height = 40; cy.Placement.Base = V(50, 30, 0)
+    pt = d3.addObject('Part::Cut', 'Part3'); pt.Base = bx; pt.Tool = cy
+    d3.recompute()
+    full = pt.Shape.Volume
+    s3 = Section3D.make(pt, pt.Shape.BoundBox.Center, V(0, -1, 0), 'S3D')
+    check('3D section half volume', abs(s3.Shape.Volume - full / 2) < 1, '%.1f vs %.1f' % (s3.Shape.Volume, full / 2))
+    bx.Height = 20; d3.recompute()
+    check('3D section follows edits', abs(s3.Shape.Volume - pt.Shape.Volume / 2) < 1)
+    try:
+        Section3D.make(pt, V(50, 900, 20), V(0, -1, 0), 'S3Dbad')
+        check('3D section outside refused', False)
+    except RuntimeError:
+        check('3D section outside refused', True)
+except Exception as e:
+    traceback.print_exc()
+    check('3D section', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')
