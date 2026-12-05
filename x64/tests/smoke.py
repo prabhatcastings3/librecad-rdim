@@ -202,5 +202,42 @@ except Exception as e:
     traceback.print_exc()
     check('New View', False, e)
 
+# 3D Section by lines (r7)
+try:
+    import LineSection3D as LS
+    d5 = App.newDocument('ls')
+    b5 = d5.addObject('Part::Box', 'B5'); b5.Length = 100; b5.Width = 50; b5.Height = 40; d5.recompute()
+    vol = b5.Shape.Volume
+    # stepped chain like an offset section, looking from the front (view dir +Y)
+    g = LS.make(b5, [V(-10, 0, 10), V(40, 0, 10), V(40, 0, 30), V(110, 0, 30)], V(0, 1, 0))
+    ps = LS.pieces(g)
+    check('line section 2 pieces', len(ps) == 2, len(ps))
+    tot = sum(p.LinkedObject.Shape.Volume for p in ps)
+    check('line section volume kept', abs(tot - vol) < 1, '%.1f vs %.1f' % (tot, vol))
+    b5.Height = 60; d5.recompute()
+    tot2 = sum(p.LinkedObject.Shape.Volume for p in LS.pieces(g))
+    check('line section follows edits', abs(tot2 - b5.Shape.Volume) < 1, '%.1f' % tot2)
+    LS.spread(g)
+    check('line section spread moves', any(p.Placement.Base.Length > 1 for p in LS.pieces(g)))
+    import tempfile
+    fn = os.path.join(tempfile.gettempdir(), 'lite_pieces.FCStd')
+    nd = LS.to_new_file(g, fn)
+    check('pieces to new file', os.path.exists(fn) and len(nd.Objects) == 2)
+    App.closeDocument(nd.Name)
+    n_before = len(d5.Objects)
+    LS.undo(g)
+    check('undo section clean', len(d5.Objects) == 1 and d5.Objects[0] is b5, [o.Name for o in d5.Objects])
+    g2 = LS.make(b5, [V(50, 0, -10), V(50, 0, 100)], V(0, 1, 0))
+    kp = LS.keep(g2)
+    check('keep pieces', len(kp.Group) == 2 and not LS.sections(d5), len(kp.Group))
+    try:
+        LS.make(b5, [V(500, 0, 0), V(600, 0, 0)], V(0, 1, 0))
+        check('line section miss refused', False)
+    except RuntimeError:
+        check('line section miss refused', True)
+except Exception as e:
+    traceback.print_exc()
+    check('line section', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

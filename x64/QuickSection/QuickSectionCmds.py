@@ -109,7 +109,7 @@ class Section3DCmd:
     def GetResources(self):
         return {'Pixmap': 'Part_Cut',
                 'MenuText': '3D Section',
-                'ToolTip': '3D Section: cut the 3D part with a plane to see inside. Linked: updates when the part changes. Delete it to go back.'}
+                'ToolTip': '3D Section: draw lines on the 3D view (with snaps) or pick a plane. Pieces can be moved. Undo Section brings the part back.'}
 
     def IsActive(self):
         return App.ActiveDocument is not None

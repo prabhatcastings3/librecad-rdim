@@ -100,6 +100,7 @@ def run():
     items = ['Front (XZ, cut along Y)', 'Top (XY, cut along Z)', 'Side (YZ, cut along X)']
     if picked:
         items.insert(0, 'Picked face')
+    items.insert(0, 'Draw lines on the 3D view (snaps)')
     pl.addItems(items)
     lay.addRow('Plane', pl)
     off = QtGui.QDoubleSpinBox()
@@ -116,6 +117,10 @@ def run():
     if not d.exec_():
         return
     t = pl.currentText()
+    if t.startswith('Draw lines'):
+        import LineSection3D
+        LineSection3D.start(obj)
+        return
     c = obj.Shape.BoundBox.Center
     if t == 'Picked face':
         o, n = picked
