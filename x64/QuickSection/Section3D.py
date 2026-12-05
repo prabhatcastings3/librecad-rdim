@@ -58,7 +58,8 @@ def make(obj, origin, normal, name='Section3D'):
     cut.Tool = box
     cut.Label = name
     doc.recompute()
-    if cut.Shape.isNull() or cut.Shape.Volume < 1e-6:
+    full = obj.Shape.Volume
+    if cut.Shape.isNull() or cut.Shape.Volume < 1e-6 or abs(cut.Shape.Volume - full) < 1e-6 * max(full, 1):
         doc.removeObject(cut.Name)
         doc.removeObject(box.Name)
         raise RuntimeError('the plane does not cut the part. Change the offset.')
