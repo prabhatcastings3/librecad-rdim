@@ -127,7 +127,7 @@ Gui.addCommand('Part_Lite3DSection', Section3DCmd())
 
 class LiteViewCmd:
     def GetResources(self):
-        return {'Pixmap': 'TechDraw_View',
+        return {'Pixmap': os.path.join(_HERE, 'newview.svg'),
                 'MenuText': 'New View',
                 'ToolTip': 'New View: makes the drawing view the same way you are looking at the 3D model now (turn the 3D model first).'}
 

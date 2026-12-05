@@ -100,8 +100,23 @@ def run():
 
     # Lite toolbar: only the everyday tools
     _tbs = App.ParamGet("User parameter:BaseApp/Workbench/Global/Toolbar")
-    _tbs.RemGroup("Custom_Lite")
-    _tbs.RemGroup("Custom_LiteDrawing")
+    def _wipe(_g):
+        # RemGroup alone can leave old buttons behind: delete every key one by one
+        try:
+            for _typ, _nm, _v in list(_g.GetContents() or []):
+                for _fn in ("RemString", "RemBool", "RemInt", "RemFloat", "RemUnsigned"):
+                    try:
+                        getattr(_g, _fn)(_nm)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+    for _old in list(_tbs.GetGroups()):
+        _og = _tbs.GetGroup(_old)
+        if _old in ("Custom_Lite", "Custom_LiteDrawing") or \
+                _og.GetString("Name", "") in ("Lite", "Lite Drawing"):
+            _wipe(_og)
+            _tbs.RemGroup(_old)
     _QS = ("TechDraw_LiteSection", "TechDraw_LiteView", "Part_LiteTwoView", "Part_Lite3DSection")
     for _key, _name, _groups in (
             ("Custom_Lite", "Lite", (
@@ -116,6 +131,7 @@ def run():
                 ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_LiteView",
                  "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch"),))):
         _t = App.ParamGet("User parameter:BaseApp/Workbench/Global/Toolbar/" + _key)
+        _wipe(_t)
         _t.SetString("Name", _name)
         _t.SetBool("Active", True)
         _tbv.SetBool(_name, True)
