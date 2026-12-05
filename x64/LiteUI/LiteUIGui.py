@@ -77,8 +77,8 @@ _LITE_GROUPS = (("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
     ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Hole", "PartDesign_Revolution", "PartDesign_Groove"),
     ("PartDesign_Fillet", "PartDesign_Chamfer"),
     ("PartDesign_Mirrored", "PartDesign_LinearPattern", "PartDesign_PolarPattern", "PartDesign_Plane"),
-    ("Std_Measure", "Part_Lite3DSection"),
-    ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_View",
+    ("Std_Measure", "Part_Lite3DSection", "TechDraw_LiteSection"),
+    ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_LiteView",
      "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch"))
 
 def _cmd_icon(pix):
@@ -132,6 +132,10 @@ def _make_lite_toolbar(mw):
         if hasattr(mw, "addToolBarBreak"):
             mw.addToolBarBreak(QtCore.Qt.TopToolBarArea)
         mw.addToolBar(QtCore.Qt.TopToolBarArea, bar)
+        try:
+            mw.insertToolBarBreak(bar)  # own row, so no button is cut off at the right
+        except Exception:
+            pass
         return bar
 
     tb = new_bar("Lite", "LiteToolbar")
@@ -257,7 +261,7 @@ def _lite_version():
 
 
 def _version_label(mw):
-    """'FreeCAD Lite 1.1.4-r3' at the bottom right, so you always know which fix is installed."""
+    """'FreeCAD Lite 1.1.4-r4' at the bottom right, so you always know which fix is installed."""
     from PySide import QtGui
     sb = mw.statusBar()
     for w in sb.findChildren(QtGui.QLabel):

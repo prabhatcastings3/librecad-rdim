@@ -180,5 +180,21 @@ except Exception as e:
     traceback.print_exc()
     check('3D section', False, e)
 
+# Lite New View direction
+try:
+    import LiteView
+    d4 = App.newDocument('lv')
+    b4 = d4.addObject('Part::Box', 'B4'); d4.recompute()
+    pg = d4.addObject('TechDraw::DrawPage', 'Page'); tp = d4.addObject('TechDraw::DrawSVGTemplate', 'Template')
+    tp.Template = os.path.join(App.getResourceDir(), 'Mod', 'TechDraw', 'Templates', 'A4_LandscapeTD.svg'); pg.Template = tp
+    d4.recompute()
+    vw = LiteView.make(d4, [b4], pg, V(1, 1, 1), V(1, -1, 0))
+    settle(d4)
+    check('New View uses 3D direction', (vw.Direction - V(1, 1, 1).normalize()).Length < 1e-6 or (vw.Direction - V(1, 1, 1)).Length < 1e-6, vw.Direction)
+    check('New View has lines', len(vw.getVisibleEdges()) > 0, vw.State)
+except Exception as e:
+    traceback.print_exc()
+    check('New View', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

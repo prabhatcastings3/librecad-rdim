@@ -68,7 +68,7 @@ Gui.addCommand('TechDraw_LiteComplexSection', LiteComplexSectionCmd())
 class LiteSectionCmd:
     def GetResources(self):
         return {'Pixmap': os.path.join(_HERE, 'quicksection.svg'),
-                'MenuText': 'Section',
+                'MenuText': '2D Section',
                 'ToolTip': 'Section: click a view, pick the type (full, half, offset, aligned, detail), click on the drawing'}
 
     def IsActive(self):
@@ -123,3 +123,23 @@ class Section3DCmd:
 
 
 Gui.addCommand('Part_Lite3DSection', Section3DCmd())
+
+
+class LiteViewCmd:
+    def GetResources(self):
+        return {'Pixmap': 'TechDraw_View',
+                'MenuText': 'New View',
+                'ToolTip': 'New View: makes the drawing view the same way you are looking at the 3D model now (turn the 3D model first).'}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None
+
+    def Activated(self):
+        import LiteCommon
+        def _go():
+            import LiteView
+            LiteView.run()
+        LiteCommon.guard('New View', _go)
+
+
+Gui.addCommand('TechDraw_LiteView', LiteViewCmd())
