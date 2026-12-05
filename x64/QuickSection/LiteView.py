@@ -54,6 +54,16 @@ def _sources(doc):
     return out
 
 
+def find_template():
+    import os, glob
+    for root in (App.getResourceDir(), App.getHomePath(), os.path.join(App.getHomePath(), 'share')):
+        for pat in ('Mod/TechDraw/Templates/**/A4_Landscape*.svg', 'Mod/TechDraw/Templates/**/*A4*.svg'):
+            hits = sorted(glob.glob(os.path.join(root, pat), recursive=True))
+            if hits:
+                return hits[0]
+    return ''
+
+
 def _page(doc):
     for o in Gui.Selection.getSelection():
         if o.TypeId == 'TechDraw::DrawPage':
@@ -64,11 +74,12 @@ def _page(doc):
     if not pages:
         p = doc.addObject('TechDraw::DrawPage', 'Page')
         t = doc.addObject('TechDraw::DrawSVGTemplate', 'Template')
-        try:
-            import os
-            t.Template = os.path.join(App.getResourceDir(), 'Mod', 'TechDraw', 'Templates', 'A4_LandscapeTD.svg')
-        except Exception:
-            pass
+        f = find_template()
+        if f:
+            try:
+                t.Template = f
+            except Exception:
+                pass
         p.Template = t
         return p
     try:

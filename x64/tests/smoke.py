@@ -186,7 +186,8 @@ try:
     d4 = App.newDocument('lv')
     b4 = d4.addObject('Part::Box', 'B4'); d4.recompute()
     pg = d4.addObject('TechDraw::DrawPage', 'Page'); tp = d4.addObject('TechDraw::DrawSVGTemplate', 'Template')
-    tp.Template = os.path.join(App.getResourceDir(), 'Mod', 'TechDraw', 'Templates', 'A4_LandscapeTD.svg'); pg.Template = tp
+    pg.Template = tp
+    print('template found:', LiteView.find_template())
     d4.recompute()
     vw = LiteView.make(d4, [b4], pg, V(1, 1, 1), V(1, -1, 0))
     settle(d4)
