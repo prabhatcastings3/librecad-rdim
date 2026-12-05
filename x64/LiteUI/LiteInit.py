@@ -101,31 +101,32 @@ def run():
     # Lite toolbar: only the everyday tools
     _tbs = App.ParamGet("User parameter:BaseApp/Workbench/Global/Toolbar")
     _tbs.RemGroup("Custom_Lite")
-    _t = App.ParamGet("User parameter:BaseApp/Workbench/Global/Toolbar/Custom_Lite")
-    _t.SetString("Name", "Lite")
-    _t.SetBool("Active", True)
-    _sep = [0]
-
-    def _s():
-        _sep[0] += 1
-        _t.SetString("Separator%d" % _sep[0], "Separator")
-
-    for _grp in (("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
-                 ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Hole",
-                  "PartDesign_Revolution", "PartDesign_Groove"),
-                 ("PartDesign_Fillet", "PartDesign_Chamfer"),
-                 ("PartDesign_Mirrored", "PartDesign_LinearPattern", "PartDesign_PolarPattern",
-                  "PartDesign_Plane"),
-                 ("Std_Measure",),
-                 ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_View",
-                  "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch")):
-        if _sep[0] or _grp[0] != "PartDesign_Body":
-            _s()
-        for _c in _grp:
-            _m = _c.split("_")[0]
-            if _c in ("TechDraw_LiteSection", "Part_LiteTwoView"):
-                _m = "QuickSection"
-            _t.SetString(_c, _m)
+    _tbs.RemGroup("Custom_LiteDrawing")
+    _QS = ("TechDraw_LiteSection", "TechDraw_LiteView", "Part_LiteTwoView", "Part_Lite3DSection")
+    for _key, _name, _groups in (
+            ("Custom_Lite", "Lite", (
+                ("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
+                ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Hole",
+                 "PartDesign_Revolution", "PartDesign_Groove"),
+                ("PartDesign_Fillet", "PartDesign_Chamfer"),
+                ("PartDesign_Mirrored", "PartDesign_LinearPattern", "PartDesign_PolarPattern",
+                 "PartDesign_Plane"),
+                ("Std_Measure", "Part_Lite3DSection", "TechDraw_LiteSection"))),
+            ("Custom_LiteDrawing", "Lite Drawing", (
+                ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_LiteView",
+                 "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch"),))):
+        _t = App.ParamGet("User parameter:BaseApp/Workbench/Global/Toolbar/" + _key)
+        _t.SetString("Name", _name)
+        _t.SetBool("Active", True)
+        _tbv.SetBool(_name, True)
+        _sep = 0
+        for _i, _grp in enumerate(_groups):
+            if _i:
+                _sep += 1
+                _t.SetString("Separator%d" % _sep, "Separator")
+            for _c in _grp:
+                _m = "QuickSection" if _c in _QS else _c.split("_")[0]
+                _t.SetString(_c, _m)
 
     # Company templates: A3 landscape default, A3 portrait process drawing
     _tdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Templates")

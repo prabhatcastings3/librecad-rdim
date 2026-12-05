@@ -199,6 +199,16 @@ def _style_toolbars(mw):
         # keep the full Part Design toolbars if the Lite toolbar is missing
         return
     for tb in tbs:
+        if tb.objectName() in ("Custom_LiteDrawing", "LiteDrawingToolbar") or tb.windowTitle() == "Lite Drawing":
+            tb.show()
+            tb.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
+            tb.setIconSize(QtCore.QSize(26, 26))
+            try:
+                if not mw.toolBarBreak(tb):
+                    mw.insertToolBarBreak(tb)  # drawing buttons on their own row
+            except Exception:
+                pass
+    for tb in tbs:
         try:
             if tb.objectName() in LITE_HIDE_TB or tb.windowTitle() in LITE_HIDE_TB:
                 tb.hide()
@@ -261,7 +271,7 @@ def _lite_version():
 
 
 def _version_label(mw):
-    """'FreeCAD Lite 1.1.4-r4' at the bottom right, so you always know which fix is installed."""
+    """'FreeCAD Lite 1.1.4-r5' at the bottom right, so you always know which fix is installed."""
     from PySide import QtGui
     sb = mw.statusBar()
     for w in sb.findChildren(QtGui.QLabel):
