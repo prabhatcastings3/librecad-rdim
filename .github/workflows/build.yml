@@ -15,7 +15,7 @@ jobs:
       - name: Smoke test (sections, 2 views to 3D, PDF reader)
         run: |
           export LITE_SRC=$PWD/x64/QuickSection LITE_RESULT=$PWD/smoke-result.txt QT_QPA_PLATFORM=offscreen
-          ./squashfs-root/usr/bin/freecadcmd x64/tests/smoke.py 2>&1 | grep -E "PASS|FAIL|Error|Traceback|line [0-9]" || true
+          timeout 900 ./squashfs-root/usr/bin/freecadcmd x64/tests/smoke.py 2>&1 | grep -E "PASS|FAIL|Error|Traceback|line [0-9]|STEP" || true
           cat smoke-result.txt
           head -1 smoke-result.txt | grep -q PASS
   build:

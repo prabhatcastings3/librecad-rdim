@@ -182,15 +182,20 @@ except Exception as e:
 
 # Lite New View direction
 try:
+    print('STEP LiteView import', flush=True)
     import LiteView
+    print('STEP imported', flush=True)
     d4 = App.newDocument('lv')
     b4 = d4.addObject('Part::Box', 'B4'); d4.recompute()
     pg = d4.addObject('TechDraw::DrawPage', 'Page'); tp = d4.addObject('TechDraw::DrawSVGTemplate', 'Template')
     pg.Template = tp
-    print('template found:', LiteView.find_template())
+    print('STEP template', LiteView.find_template(), flush=True)
     d4.recompute()
+    print('STEP make', flush=True)
     vw = LiteView.make(d4, [b4], pg, V(1, 1, 1), V(1, -1, 0))
+    print('STEP made', flush=True)
     settle(d4)
+    print('STEP settled', flush=True)
     check('New View uses 3D direction', (vw.Direction - V(1, 1, 1).normalize()).Length < 1e-6 or (vw.Direction - V(1, 1, 1)).Length < 1e-6, vw.Direction)
     check('New View has lines', len(vw.getVisibleEdges()) > 0, vw.State)
 except Exception as e:
