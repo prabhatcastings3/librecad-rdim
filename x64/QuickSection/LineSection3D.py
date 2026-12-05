@@ -96,31 +96,29 @@ def make(obj, pts, d, name=None):
     grp.addObject(sl)
     pieces = []
     for i in range(len(solids)):
-        f = doc.addObject('Part::FeaturePython', '%s_Bit%d' % (name, i + 1))
+        f = doc.addObject('Part::FeaturePython', '%s_Piece%d' % (name, i + 1))
         _PieceSrc(f, sl, i)
+        if App.GuiUp:
+            try:
+                f.ViewObject.Proxy = 0
+            except Exception:
+                pass
+        f.Label = 'Piece %d' % (i + 1)
         grp.addObject(f)
-        lk = doc.addObject('App::Link', '%s_Piece%d' % (name, i + 1))
-        lk.LinkedObject = f
-        lk.Label = 'Piece %d' % (i + 1)
-        grp.addObject(lk)
-        pieces.append(lk)
+        pieces.append(f)
     doc.recompute()
     if App.GuiUp:
         for o in (wall, sl):
             o.ViewObject.Visibility = False
         obj.ViewObject.Visibility = False
-        for i, lk in enumerate(pieces):
-            src = lk.LinkedObject
+        try:
+            grp.ViewObject.Visibility = True
+        except Exception:
+            pass
+        for i, f in enumerate(pieces):
+            f.ViewObject.Visibility = True
             try:
-                src.ViewObject.Visibility = False
-            except Exception:
-                pass
-            lk.ViewObject.Visibility = True
-            try:
-                lk.ViewObject.OverrideMaterial = True
-                m = lk.ViewObject.ShapeMaterial
-                m.DiffuseColor = PIECE_COLORS[i % len(PIECE_COLORS)]
-                lk.ViewObject.ShapeMaterial = m
+                f.ViewObject.ShapeColor = PIECE_COLORS[i % len(PIECE_COLORS)]
             except Exception:
                 pass
     LC.log('3D Section by lines: %s cut in %d pieces' % (obj.Label, len(pieces)))
@@ -139,7 +137,9 @@ class _PieceSrc:
     def execute(self, fp):
         s = fp.Split.Shape.Solids if fp.Split and not fp.Split.Shape.isNull() else []
         if fp.Index < len(s):
+            pl = fp.Placement  # keep where the user moved the piece
             fp.Shape = s[fp.Index].copy()
+            fp.Placement = pl
 
     def dumps(self):
         return None
@@ -153,13 +153,11 @@ def sections(doc):
 
 
 def pieces(grp):
-    return [o for o in grp.Group if o.TypeId == 'App::Link']
+    return [o for o in grp.Group if hasattr(o, 'Index') and hasattr(o, 'Split')]
 
 
-def piece_shape(lk):
-    sh = lk.LinkedObject.Shape.copy()
-    sh.Placement = lk.Placement.multiply(sh.Placement)
-    return sh
+def piece_shape(f):
+    return f.Shape.copy()
 
 
 def spread(grp, gap=None):
@@ -172,7 +170,7 @@ def spread(grp, gap=None):
     allc = App.Vector()
     cs = []
     for lk in ps:
-        c = lk.LinkedObject.Shape.BoundBox.Center
+        c = lk.Shape.BoundBox.Center - lk.Placement.Base
         cs.append(c)
         allc = allc + c
     allc = allc * (1.0 / len(ps))
@@ -194,7 +192,7 @@ def undo(grp):
     base = grp.LiteBase
     names = [o.Name for o in grp.Group]
     names.reverse()
-    for n in [x for x in names if x.find('_Piece') > 0] + [x for x in names if x.find('_Piece') < 0]:
+    for n in names:
         if doc.getObject(n):
             doc.removeObject(n)
     doc.removeObject(grp.Name)
@@ -762,9 +760,17 @@ class Drawer:
             try:
                 if self.replace is not None and self.doc.getObject(self.replace.Name):
                     undo(self.replace)
-                make(self.obj, pts, self.d)
+                g = make(self.obj, pts, self.d)
             finally:
                 self.doc.commitTransaction()
+            try:
+                import FreeCADGui as Gui
+                for o in g.Group:
+                    if hasattr(o, 'Index'):
+                        o.ViewObject.show()
+                Gui.SendMsgToActiveView('ViewFit')
+            except Exception:
+                pass
             LC.info('3D Section', 'Done. On the Section bar: Move Piece, Spread, Undo Section, Keep Pieces, Pieces to New File.')
         except Exception as e:
             LC.fail('3D Section', e)
