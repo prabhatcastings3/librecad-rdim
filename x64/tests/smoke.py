@@ -210,6 +210,10 @@ try:
     vol = b5.Shape.Volume
     # stepped chain like an offset section, looking from the front (view dir +Y)
     g = LS.make(b5, [V(-10, 0, 10), V(40, 0, 10), V(40, 0, 30), V(110, 0, 30)], V(0, 1, 0))
+    check('line section saves points', len(g.LitePts) == 4)
+    tps = LS.tangent_points(V(0, 0, 0), V(10, 0, 0), 5, V(0, 0, 1))
+    import math
+    check('tangent points', len(tps) == 2 and all(abs((q - V(10, 0, 0)).dot(q)) < 1e-6 for q in tps), tps)
     ps = LS.pieces(g)
     check('line section 2 pieces', len(ps) == 2, len(ps))
     tot = sum(p.LinkedObject.Shape.Volume for p in ps)

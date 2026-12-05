@@ -35,6 +35,23 @@ def wall_shape(pts, d, L):
     return w.extrude(d * (2 * L))
 
 
+def tangent_points(P, C, r, N):
+    """Points on circle (centre C, radius r, axis N) where a line from P just touches it."""
+    import math
+    N = App.Vector(N)
+    N.normalize()
+    Pp = P - N * ((P - C).dot(N))
+    w = Pp - C
+    dd = w.Length
+    if dd <= r + 1e-9:
+        return []
+    w.normalize()
+    t = N.cross(w)
+    a = math.acos(r / dd)
+    return [C + (w * math.cos(a) + t * math.sin(a)) * r,
+            C + (w * math.cos(a) - t * math.sin(a)) * r]
+
+
 def _base_of(obj):
     try:
         body = obj.getParentGeoFeatureGroup()
@@ -61,6 +78,8 @@ def make(obj, pts, d, name=None):
     grp.addProperty('App::PropertyVector', 'LiteDir', 'Lite', 'view direction')
     grp.LiteBase = obj
     grp.LiteDir = App.Vector(d)
+    grp.addProperty('App::PropertyVectorList', 'LitePts', 'Lite', 'drawn points')
+    grp.LitePts = [App.Vector(q) for q in pts]
     wall = doc.addObject('Part::Feature', name + '_Wall')
     wall.Shape = wall_shape(pts, d, L)
     sl = SF.makeSlice(name + '_Split')
@@ -237,6 +256,7 @@ SNAPS = [('Free', 'No snap: point where you click', False),
          ('Center', 'Centre of a circle or arc', True),
          ('Intersection', 'Where two edges cross', True),
          ('On Edge', 'Nearest point on an edge', True),
+         ('Tangent', 'Line from the last point just touching a circle or arc', True),
          ('Grid', 'Grid points (size next to it)', False),
          ('Ortho', 'Only horizontal / vertical lines (on screen)', False)]
 
@@ -285,6 +305,15 @@ def _do_move(g):
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(sel[0])
     Gui.runCommand('Std_TransformManip')
+
+
+def _do_edit(g):
+    if not hasattr(g, 'LitePts') or len(g.LitePts) < 2:
+        LC.info('Edit Lines', 'This cut has no saved lines (made with an older version).')
+        return
+    if _active[0] is not None:
+        _active[0].cancel()
+    Drawer(g.LiteBase, pts=list(g.LitePts), d=App.Vector(g.LiteDir), replace=g)
 
 
 def _do_spread(g):
@@ -346,10 +375,10 @@ def snap_bar():
 
     def free_toggled(chk):
         if chk:
-            for n in ('End', 'Mid', 'Center', 'Intersection', 'On Edge', 'Grid'):
+            for n in ('End', 'Mid', 'Center', 'Intersection', 'On Edge', 'Tangent', 'Grid'):
                 acts[n].setChecked(False)
     acts['Free'].toggled.connect(free_toggled)
-    for n in ('End', 'Mid', 'Center', 'Intersection', 'On Edge', 'Grid'):
+    for n in ('End', 'Mid', 'Center', 'Intersection', 'On Edge', 'Tangent', 'Grid'):
         acts[n].toggled.connect(lambda chk: chk and acts['Free'].setChecked(False))
     grid = QtGui.QDoubleSpinBox()
     grid.setRange(0.1, 1000)
@@ -358,6 +387,10 @@ def snap_bar():
     grid.setToolTip('Grid size')
     tb.addWidget(grid)
     tb.addSeparator()
+    ins = tb.addAction('Insert')
+    ins.setCheckable(True)
+    ins.setToolTip('Click a drawn line to add a corner on it, then click where that corner goes')
+    acts['Insert'] = ins
     for txt, tip, key in (('Back', 'Remove the last point (Backspace)', 'back'),
                           ('Finish', 'Cut with the lines (right-click or Enter)', 'finish'),
                           ('Cancel', 'Stop drawing (Esc)', 'cancel')):
@@ -365,7 +398,8 @@ def snap_bar():
         a.setToolTip(tip)
         a.triggered.connect(lambda checked=False, k=key: _active[0] and getattr(_active[0], k)())
     tb.addSeparator()
-    for txt, tip, fn in (('Move Piece', 'Click a piece, then this: drag it anywhere', _do_move),
+    for txt, tip, fn in (('Edit Lines', 'Open the lines of this cut again (add / insert corners), Finish re-cuts', _do_edit),
+                         ('Move Piece', 'Click a piece, then this: drag it anywhere', _do_move),
                          ('Spread', 'Move the pieces apart to see inside', _do_spread),
                          ('Undo Section', 'Remove the cut, show the full part again', _do_undo),
                          ('Keep Pieces', 'Keep the pieces as fixed parts in this file', _do_keep),
@@ -382,7 +416,7 @@ def snap_bar():
 class Drawer:
     PIX = 15  # snap radius on screen
 
-    def __init__(self, obj):
+    def __init__(self, obj, pts=None, d=None, replace=None):
         import FreeCADGui as Gui
         from pivy import coin
         self.coin = coin
@@ -391,14 +425,16 @@ class Drawer:
         self.view = Gui.ActiveDocument.ActiveView
         if not hasattr(self.view, 'getViewDirection'):
             raise RuntimeError('click on the 3D tab first, then press 3D Section.')
-        d = App.Vector(self.view.getViewDirection())
+        d = App.Vector(d) if d is not None else App.Vector(self.view.getViewDirection())
         d.normalize()
+        self.replace = replace
+        self.ins_idx = None
         self.d = d
         self.c = obj.Shape.BoundBox.Center
         rot = self.view.getCameraOrientation()
         self.u = rot.multVec(App.Vector(1, 0, 0))
         self.v = rot.multVec(App.Vector(0, 1, 0))
-        self.pts = []
+        self.pts = [App.Vector(q) for q in (pts or [])]
         self.cur = None
         self.shape = Part.getShape(obj)
         self._edges = self.shape.Edges
@@ -447,7 +483,7 @@ class Drawer:
         self._refresh()
 
     def _refresh(self):
-        p = list(self.pts) + ([self.cur] if self.cur is not None else [])
+        p = list(self.pts) + ([self.cur] if self.cur is not None and self.ins_idx is None else [])
         self.coords.point.setValues(0, len(p), [(q.x, q.y, q.z) for q in p])
         self.coords.point.setNum(len(p))
         self.lines.numVertices.setValue(len(p) if len(p) >= 2 else 0)
@@ -501,6 +537,22 @@ class Drawer:
         if on('End'):
             out += list(self.pts)
         best = self._nearest(out, pick)
+        if best is None and on('Tangent') and self.pts:
+            P = self.pts[-1] if self.ins_idx is None else self.pts[self.ins_idx - 1]
+            tp = []
+            for e in edges:
+                c = e.Curve
+                if hasattr(c, 'Center') and hasattr(c, 'Radius'):
+                    for q in tangent_points(P, App.Vector(c.Center), c.Radius, App.Vector(c.Axis)):
+                        try:
+                            if e.distToShape(Part.Vertex(q))[0] < 1e-4:
+                                tp.append(q)
+                        except Exception:
+                            tp.append(q)
+            old = self.PIX
+            self.PIX = 40
+            best = self._nearest(tp, pick)
+            self.PIX = old
         if best is None and edges and sub.ShapeType == 'Edge':
             e = edges[0]
             if on('Intersection'):
@@ -561,7 +613,7 @@ class Drawer:
                 q = self.c + self.u * a + self.v * b
         q = self._flat(q)
         if acts['Ortho'].isChecked() and self.pts:
-            p0 = self.pts[-1]
+            p0 = self.pts[-1] if self.ins_idx is None else self.pts[self.ins_idx - 1]
             dv = q - p0
             a, b = dv.dot(self.u), dv.dot(self.v)
             q = p0 + (self.u * a if abs(a) >= abs(b) else self.v * b)
@@ -571,6 +623,8 @@ class Drawer:
         try:
             pos = cb.getEvent().getPosition()
             self.cur = self.snap(pos[0], pos[1])
+            if self.ins_idx is not None:
+                self.pts[self.ins_idx] = self.cur
             self._refresh()
         except Exception as e:
             LC.log('3D Section move: %s' % e)
@@ -584,7 +638,17 @@ class Drawer:
         if b == coin.SoMouseButtonEvent.BUTTON1:
             pos = ev.getPosition()
             try:
-                self.pts.append(self.snap(pos[0], pos[1]))
+                q = self.snap(pos[0], pos[1])
+                if self.ins_idx is not None:
+                    self.pts[self.ins_idx] = q
+                    self.ins_idx = None
+                elif _bar['acts']['Insert'].isChecked() and len(self.pts) >= 2:
+                    i = self._seg_at(pos[0], pos[1])
+                    if i is not None:
+                        self.pts.insert(i + 1, q)
+                        self.ins_idx = i + 1
+                else:
+                    self.pts.append(q)
                 self._refresh()
             except Exception as e:
                 LC.log('3D Section click: %s' % e)
@@ -611,7 +675,27 @@ class Drawer:
             cb.setHandled()
             self.back()
 
+    def _seg_at(self, x, y):
+        m = App.Vector(x, y, 0)
+        best, bd = None, self.PIX
+        for i in range(len(self.pts) - 1):
+            a, b = self._scr(self.pts[i]), self._scr(self.pts[i + 1])
+            if a is None or b is None:
+                continue
+            ab = b - a
+            L2 = ab.dot(ab)
+            t = 0.0 if L2 < 1e-9 else max(0.0, min(1.0, (m - a).dot(ab) / L2))
+            dd = (a + ab * t - m).Length
+            if dd < bd:
+                best, bd = i, dd
+        return best
+
     def back(self):
+        if self.ins_idx is not None:
+            self.pts.pop(self.ins_idx)
+            self.ins_idx = None
+            self._refresh()
+            return
         if self.pts:
             self.pts.pop()
             self._refresh()
@@ -647,6 +731,8 @@ class Drawer:
         try:
             self.doc.openTransaction('3D Section by lines')
             try:
+                if self.replace is not None and self.doc.getObject(self.replace.Name):
+                    undo(self.replace)
                 make(self.obj, pts, self.d)
             finally:
                 self.doc.commitTransaction()
