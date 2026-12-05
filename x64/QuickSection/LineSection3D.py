@@ -258,7 +258,7 @@ SNAPS = [('Free', 'No snap: point where you click', False),
          ('On Edge', 'Nearest point on an edge', True),
          ('Tangent', 'Line from the last point just touching a circle or arc', True),
          ('Grid', 'Grid points (size next to it)', False),
-         ('Ortho', 'Only horizontal / vertical lines (on screen)', False)]
+         ('Ortho', 'Straight across / up lines. Other snaps still work: the line stops level with the snapped point', False)]
 
 _bar = {}
 _active = [None]
@@ -479,10 +479,30 @@ class Drawer:
         for n in (self.mcol, self.mco, self.mk):
             msep.addChild(n)
         self.root.addChild(msep)
+        gsep = coin.SoSeparator()
+        gst = coin.SoDrawStyle()
+        gst.lineWidth = 1
+        gst.linePattern = 0xF0F0
+        gcol = coin.SoBaseColor()
+        gcol.rgb = (0.1, 1.0, 0.2)
+        self.gco = coin.SoCoordinate3()
+        self.gls = coin.SoLineSet()
+        for n in (gst, gcol, self.gco, self.gls):
+            gsep.addChild(n)
+        self.root.addChild(gsep)
+        self.guide = None
         self.view.getSceneGraph().addChild(self.root)
         self._refresh()
 
     def _refresh(self):
+        g = getattr(self, 'guide', None)
+        if g and hasattr(self, 'gco'):
+            self.gco.point.setValues(0, 2, [(q.x, q.y, q.z) for q in g])
+            self.gco.point.setNum(2)
+            self.gls.numVertices.setValue(2)
+        elif hasattr(self, 'gco'):
+            self.gco.point.setNum(0)
+            self.gls.numVertices.setValue(0)
         p = list(self.pts) + ([self.cur] if self.cur is not None and self.ins_idx is None else [])
         self.coords.point.setValues(0, len(p), [(q.x, q.y, q.z) for q in p])
         self.coords.point.setNum(len(p))
@@ -604,6 +624,7 @@ class Drawer:
                 q = hit
         elif not acts['Free'].isChecked() and acts['End'].isChecked():
             q = self._nearest(list(self.pts), scr)
+        snapped = q is not None
         if q is None:
             q = raw
             if acts['Grid'].isChecked():
@@ -612,11 +633,19 @@ class Drawer:
                 b = round((q - self.c).dot(self.v) / g) * g
                 q = self.c + self.u * a + self.v * b
         q = self._flat(q)
+        self.guide = None
         if acts['Ortho'].isChecked() and self.pts:
             p0 = self.pts[-1] if self.ins_idx is None else self.pts[self.ins_idx - 1]
-            dv = q - p0
-            a, b = dv.dot(self.u), dv.dot(self.v)
-            q = p0 + (self.u * a if abs(a) >= abs(b) else self.v * b)
+            dr = raw - p0
+            # direction (across / up) follows the mouse, not the snapped point,
+            # so a snap off the line only sets how far the straight line goes
+            if not snapped or getattr(self, 'axis', None) is None:
+                self.axis = 'u' if abs(dr.dot(self.u)) >= abs(dr.dot(self.v)) else 'v'
+            ax = self.u if self.axis == 'u' else self.v
+            q2 = p0 + ax * (q - p0).dot(ax)
+            if snapped and (q2 - q).Length > 1e-6:
+                self.guide = (q, q2)  # dashed helper line from the snap to the stop point
+            q = q2
         return q
 
     def on_move(self, cb):
