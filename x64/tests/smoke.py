@@ -188,8 +188,8 @@ try:
     d4 = App.newDocument('lv')
     b4 = d4.addObject('Part::Box', 'B4'); d4.recompute()
     pg = d4.addObject('TechDraw::DrawPage', 'Page'); tp = d4.addObject('TechDraw::DrawSVGTemplate', 'Template')
-    pg.Template = tp
-    print('STEP template', LiteView.find_template(), flush=True)
+    tp.Template = LiteView.find_template(); pg.Template = tp
+    print('STEP template', tp.Template, flush=True)
     d4.recompute()
     print('STEP make', flush=True)
     vw = LiteView.make(d4, [b4], pg, V(1, 1, 1), V(1, -1, 0))

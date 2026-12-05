@@ -94,20 +94,24 @@ def _page(doc):
 
 
 def make(doc, srcs, page, direction, xdir):
+    w = h = 0.0
+    try:
+        w = float(page.Template.Width)
+        h = float(page.Template.Height)
+    except Exception:
+        pass
     v = doc.addObject('TechDraw::DrawViewPart', 'View')
-    page.addView(v)
     v.Source = srcs
     v.Direction = direction
     v.XDirection = xdir
     try:
-        v.ScaleType = 'Automatic'
+        v.ScaleType = 'Automatic' if w > 1 and h > 1 else 'Page'
     except Exception:
         pass
-    try:
-        v.X = float(page.Template.Width) / 2.0
-        v.Y = float(page.Template.Height) / 2.0
-    except Exception:
-        pass
+    if w > 1 and h > 1:
+        v.X = w / 2.0
+        v.Y = h / 2.0
+    page.addView(v)
     doc.recompute()
     return v
 
