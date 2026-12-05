@@ -1,0 +1,162 @@
+# FreeCAD Lite smoke test - Built by A.S.P.
+# Runs on a real FreeCAD 1.1.4 (freecadcmd) before every release.
+# Usage: freecadcmd smoke.py   (env LITE_SRC = folder with QuickSection)
+import os
+import sys
+import time
+import traceback
+
+SRC = os.environ.get('LITE_SRC') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'QuickSection')
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+sys.path.insert(0, SRC)
+
+import FreeCAD as App
+import Part
+from FreeCAD import Vector as V
+import LiteCommon as LC
+
+FAILS = []
+
+
+def check(name, cond, detail=''):
+    print('%s  %s  %s' % ('PASS' if cond else 'FAIL', name, detail))
+    if not cond:
+        FAILS.append(name)
+
+
+def _fail(t, e, tb=None):
+    traceback.print_exc()
+    FAILS.append('%s: %s' % (t, e))
+
+
+LC.fail = _fail
+LC.info = lambda t, e: print('INFO', t, e)
+
+
+def settle(doc, secs=3):
+    from PySide import QtCore
+    app = QtCore.QCoreApplication.instance() or QtCore.QCoreApplication([])
+    for _ in range(2):
+        t = time.time()
+        while time.time() - t < secs:
+            app.processEvents()
+            time.sleep(0.05)
+        doc.recompute()
+
+
+def part1():
+    s = Part.makeBox(100, 60, 20)
+    s = s.cut(Part.makeCylinder(5, 20, V(30, 30, 0)))
+    s = s.cut(Part.makeCylinder(4, 8, V(70, 20, 12)))
+    s = s.fuse(Part.makeCylinder(8, 10, V(60, 45, 20)))
+    s = s.cut(Part.makeCylinder(8, 6, V(20, 15, 14))).cut(Part.makeCylinder(4, 20, V(20, 15, 0)))
+    return s.removeSplitter()
+
+
+# ---------- 1. Quantity / number helper ----------
+check('num(Quantity)', abs(LC.num(App.Units.Quantity('12 mm')) - 12) < 1e-9)
+check('num(float)', LC.num(3.5) == 3.5)
+check('num(str)', abs(LC.num('7 mm') - 7) < 1e-9)
+
+# ---------- 2. Sections on a drawing page ----------
+import QuickSectionTool as QS
+import SectionWizard as SW
+doc = App.newDocument('sec')
+b = doc.addObject('Part::Feature', 'B')
+b.Shape = Part.makeBox(100, 60, 40).cut(Part.makeCylinder(5, 40, V(70, 20, 0)))
+pg = doc.addObject('TechDraw::DrawPage', 'Page')
+tp = doc.addObject('TechDraw::DrawSVGTemplate', 'T')
+pg.Template = tp
+v = doc.addObject('TechDraw::DrawViewPart', 'V')
+pg.addView(v)
+v.Source = [b]
+v.Direction = V(0, 0, 1)
+v.ScaleType = 'Custom'
+v.Scale = 1.0
+v.X = 120
+v.Y = 160
+v.Rotation = 90
+doc.recompute()
+check('X is Quantity or float', LC.num(v.X) == 120)
+u, w = LC.page_to_view(v, 120 + 10, 160 + 20)          # hole (20,-10) rotated 90 -> (10, 20)
+check('click mapping with rotation', abs(u - 20) < 1e-6 and abs(w + 10) < 1e-6, (u, w))
+v.Rotation = 0
+doc.recompute()
+SW._ask_side = lambda view, t: ('Right', LC.next_letter(view.Document))
+for kind, pts in (('Full', [(20, -10)]), ('Offset', [(-60, -10), (0, -10), (0, 10), (60, 10)]),
+                  ('Aligned', [(60, 0), (0, 0), (0, 40)]), ('Detail', [(20, -10), (30, -10)]),
+                  ('Half', [(0, 0)])):
+    n0 = len(FAILS)
+    SW.make(v, kind, pts)
+    settle(doc, 2)
+    check('section %s made' % kind, len(FAILS) == n0)
+s = QS.create_section(v, 'Up', QS._next_symbol(doc), QS._centre(v))
+settle(doc, 2)
+syms = [o.SectionSymbol for o in doc.Objects if o.isDerivedFrom('TechDraw::DrawViewSection')]
+syms += [o.Reference for o in doc.Objects if o.isDerivedFrom('TechDraw::DrawViewDetail')]
+check('section letters unique', len(syms) == len(set(syms)), syms)
+for o in doc.Objects:
+    if o.isDerivedFrom('TechDraw::DrawViewSection') or o.isDerivedFrom('TechDraw::DrawViewDetail'):
+        check('%s has lines' % o.Label, len(o.getVisibleEdges()) > 0, 'state %s' % o.State)
+pos = [(round(LC.num(o.X)), round(LC.num(o.Y))) for o in pg.Views]
+check('no two views on the same spot', len(pos) == len(set(pos)), pos)
+n0 = len(FAILS)
+SW.make(v, 'Offset', [(500, 500), (600, 500)])
+check('cut line outside part is refused', len(FAILS) == n0 + 1)
+del FAILS[n0:]
+
+# ---------- 3. 2 Views to 3D from PDF ----------
+import TwoViewTo3D as T
+TRUE = part1().Volume
+for fn, first in (('d1.pdf', True), ('d2_rot.pdf', True), ('d3_half.pdf', True), ('d4_third.pdf', False)):
+    d = App.newDocument('p')
+    try:
+        made, sc = T._load_pdf(d, os.path.join(DATA, fn), '1:1', 1)
+        pair = T.guess_pair(made, first)
+        check('%s: 3 views found' % fn, len(made) == 3, [m.Label for m in made])
+        check('%s: views paired' % fn, pair is not None)
+        o1, t1, o2, t2 = pair
+        feat, rep = T.build(d, o1, t1, o2, t2, False, True)
+        check('%s: volume' % fn, abs(feat.Shape.Volume - TRUE) < 30, '%.0f vs %.0f' % (feat.Shape.Volume, TRUE))
+    except Exception as e:
+        traceback.print_exc()
+        check('%s: build' % fn, False, e)
+
+# ---------- 3b. DXF (mm and inch files, with text and a centre line) ----------
+for a, b in (('front.dxf', 'top.dxf'), ('front_in.dxf', 'top_in.dxf')):
+    d = App.newDocument('dxf')
+    try:
+        f = T._load_dxf(d, os.path.join(DATA, a))
+        t = T._load_dxf(d, os.path.join(DATA, b))
+        feat, rep = T.build(d, f, 'Front', t, 'Top', False, False)
+        check('%s: volume' % a, abs(feat.Shape.Volume - TRUE) < 30, '%.0f vs %.0f' % (feat.Shape.Volume, TRUE))
+    except Exception as e:
+        traceback.print_exc()
+        check('%s: build' % a, False, e)
+
+# ---------- 4. 2 Views to 3D from sketches (no hidden lines) ----------
+d = App.newDocument('sk')
+front = Part.makePolygon([V(0, 0, 0), V(70, 0, 0), V(70, 20, 0), V(40, 20, 0), V(40, 50, 0), V(0, 50, 0), V(0, 0, 0)])
+top = Part.Compound([Part.makePolygon([V(0, 0, 0), V(70, 0, 0), V(70, 40, 0), V(0, 40, 0), V(0, 0, 0)]).Edges[i] for i in range(4)] +
+                    [Part.makeCircle(5, V(55, 20, 0))] + [Part.LineSegment(V(-5, 20, 0), V(75, 20, 0)).toShape()])
+sk1 = d.addObject('Sketcher::SketchObject', 'Front')
+sk1.Placement = App.Placement(V(0, 0, 0), App.Rotation(V(1, 0, 0), 90))
+for e in front.Edges:
+    sk1.addGeometry(Part.LineSegment(e.Vertexes[0].Point, e.Vertexes[1].Point))
+sk2 = d.addObject('Sketcher::SketchObject', 'Top')
+for e in top.Edges:
+    if e.Curve.TypeId == 'Part::GeomCircle':
+        sk2.addGeometry(Part.Circle(e.Curve.Center, V(0, 0, 1), e.Curve.Radius))
+    else:
+        sk2.addGeometry(Part.LineSegment(e.Vertexes[0].Point, e.Vertexes[1].Point))
+d.recompute()
+try:
+    feat, rep = T.build(d, sk1, 'Front', sk2, 'Top', False, False)
+    want = 70 * 40 * 20 + 40 * 40 * 30 - 3.14159265 * 25 * 20
+    check('sketch L-block with hole', abs(feat.Shape.Volume - want) < 5, '%.0f vs %.0f %s' % (feat.Shape.Volume, want, rep))
+except Exception as e:
+    traceback.print_exc()
+    check('sketch build', False, e)
+
+print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
+open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

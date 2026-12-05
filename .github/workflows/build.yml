@@ -3,7 +3,23 @@ on:
   push:
   workflow_dispatch:
 jobs:
+  smoke:
+    # Real FreeCAD 1.1.4 runs every Lite tool before anything is released
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get FreeCAD 1.1.4 (Linux, same Python API)
+        run: |
+          curl -sSL -o fc.AppImage https://github.com/FreeCAD/FreeCAD/releases/download/1.1.4/FreeCAD_1.1.4-Linux-x86_64-py311.AppImage
+          chmod +x fc.AppImage && ./fc.AppImage --appimage-extract > /dev/null
+      - name: Smoke test (sections, 2 views to 3D, PDF reader)
+        run: |
+          export LITE_SRC=$PWD/x64/QuickSection LITE_RESULT=$PWD/smoke-result.txt QT_QPA_PLATFORM=offscreen
+          ./squashfs-root/usr/bin/freecadcmd x64/tests/smoke.py 2>&1 | grep -E "PASS|FAIL|Error|Traceback|line [0-9]" || true
+          cat smoke-result.txt
+          head -1 smoke-result.txt | grep -q PASS
   build:
+    needs: smoke
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -36,4 +52,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete lite-x64-1.1.4 -y --cleanup-tag || true
-          gh release create lite-x64-1.1.4 FreeCAD-Lite-x64-1.1.4.7z --target freecad-lite-x64 --title "FreeCAD Lite x64 (from 1.1.4)" --notes "FreeCAD Lite x64 - Built by A.S.P. New graphite and amber look, trimmed tools, A3 company templates, Quick Section, Cut Line + Complex Section (custom polyline sections from any view). Run FreeCAD-Lite.bat."
+          gh release create lite-x64-1.1.4 FreeCAD-Lite-x64-1.1.4.7z --target freecad-lite-x64 --title "FreeCAD Lite x64 (from 1.1.4)" --notes "FreeCAD Lite x64 1.1.4-r2 - Built by A.S.P. Tested on real FreeCAD 1.1.4 before release. New graphite and amber look, trimmed tools, A3 company templates, Quick Section, Cut Line + Complex Section (custom polyline sections from any view). Run FreeCAD-Lite.bat."

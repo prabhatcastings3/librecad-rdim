@@ -2,11 +2,12 @@
 import os
 import FreeCAD as App
 import FreeCADGui as Gui
+_HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 class QuickSectionCmd:
     def GetResources(self):
-        return {'Pixmap': os.path.join(App.getHomePath(), 'Mod', 'QuickSection', 'quicksection.svg'),
+        return {'Pixmap': os.path.join(_HERE, 'quicksection.svg'),
                 'MenuText': 'Quick Section',
                 'ToolTip': 'Quick Section: select a view, pick the looking direction, done'}
 
@@ -14,8 +15,11 @@ class QuickSectionCmd:
         return App.ActiveDocument is not None
 
     def Activated(self):
-        import QuickSectionTool
-        QuickSectionTool.run()
+        import LiteCommon
+        def _go():
+            import QuickSectionTool
+            QuickSectionTool.run()
+        LiteCommon.guard('Quick Section', _go)
 
 
 Gui.addCommand('TechDraw_QuickSection', QuickSectionCmd())
@@ -23,7 +27,7 @@ Gui.addCommand('TechDraw_QuickSection', QuickSectionCmd())
 
 class CutLineCmd:
     def GetResources(self):
-        return {'Pixmap': os.path.join(App.getHomePath(), 'Mod', 'QuickSection', 'cutline.svg'),
+        return {'Pixmap': os.path.join(_HERE, 'cutline.svg'),
                 'MenuText': 'Cut Line',
                 'ToolTip': 'Cut Line: select any view, draw your own polyline section line (for Complex Section)'}
 
@@ -31,8 +35,11 @@ class CutLineCmd:
         return App.ActiveDocument is not None
 
     def Activated(self):
-        import CutLineTool
-        CutLineTool.run()
+        import LiteCommon
+        def _go():
+            import CutLineTool
+            CutLineTool.run()
+        LiteCommon.guard('Cut Line', _go)
 
 
 Gui.addCommand('TechDraw_CutLine', CutLineCmd())
@@ -40,7 +47,7 @@ Gui.addCommand('TechDraw_CutLine', CutLineCmd())
 
 class LiteComplexSectionCmd:
     def GetResources(self):
-        return {'Pixmap': os.path.join(App.getHomePath(), 'Mod', 'QuickSection', 'cutline.svg').replace('cutline', 'complexsection'),
+        return {'Pixmap': os.path.join(_HERE, 'cutline.svg').replace('cutline', 'complexsection'),
                 'MenuText': 'Complex Section',
                 'ToolTip': 'Complex Section: select the view (or its Cut Line), pick direction, done'}
 
@@ -48,8 +55,11 @@ class LiteComplexSectionCmd:
         return App.ActiveDocument is not None
 
     def Activated(self):
-        import ComplexSectionTool
-        ComplexSectionTool.run()
+        import LiteCommon
+        def _go():
+            import ComplexSectionTool
+            ComplexSectionTool.run()
+        LiteCommon.guard('Complex Section', _go)
 
 
 Gui.addCommand('TechDraw_LiteComplexSection', LiteComplexSectionCmd())
@@ -57,7 +67,7 @@ Gui.addCommand('TechDraw_LiteComplexSection', LiteComplexSectionCmd())
 
 class LiteSectionCmd:
     def GetResources(self):
-        return {'Pixmap': os.path.join(App.getHomePath(), 'Mod', 'QuickSection', 'quicksection.svg'),
+        return {'Pixmap': os.path.join(_HERE, 'quicksection.svg'),
                 'MenuText': 'Section',
                 'ToolTip': 'Section: click a view, pick the type (full, half, offset, aligned, detail), click on the drawing'}
 
@@ -65,8 +75,11 @@ class LiteSectionCmd:
         return App.ActiveDocument is not None
 
     def Activated(self):
-        import SectionWizard
-        SectionWizard.run()
+        import LiteCommon
+        def _go():
+            import SectionWizard
+            SectionWizard.run()
+        LiteCommon.guard('Section', _go)
 
 
 Gui.addCommand('TechDraw_LiteSection', LiteSectionCmd())
@@ -74,7 +87,7 @@ Gui.addCommand('TechDraw_LiteSection', LiteSectionCmd())
 
 class TwoViewCmd:
     def GetResources(self):
-        return {'Pixmap': os.path.join(App.getHomePath(), 'Mod', 'QuickSection', 'twoview.svg'),
+        return {'Pixmap': os.path.join(_HERE, 'twoview.svg'),
                 'MenuText': '2 Views to 3D',
                 'ToolTip': '2 Views to 3D: pick front + top (or side) as PDF, DXF or sketch, get a 3D solid'}
 
@@ -82,8 +95,11 @@ class TwoViewCmd:
         return True
 
     def Activated(self):
-        import TwoViewTo3D
-        TwoViewTo3D.run()
+        import LiteCommon
+        def _go():
+            import TwoViewTo3D
+            TwoViewTo3D.run()
+        LiteCommon.guard('2 Views to 3D', _go)
 
 
 Gui.addCommand('Part_LiteTwoView', TwoViewCmd())

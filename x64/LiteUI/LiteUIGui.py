@@ -178,6 +178,10 @@ def _lite_cleanup(*args):
         _wm.install()
     except Exception as e:
         App.Console.PrintLog("LiteUI watermark: %s\n" % e)
+    _version_label(mw)
+    if not _checked[0]:
+        _checked[0] = True
+        _self_test()
 
 def _style_toolbars(mw):
     from PySide import QtGui, QtCore
@@ -239,3 +243,74 @@ def start():
             _QC.QTimer.singleShot(1000, _start)
 
     _QC.QTimer.singleShot(1500, _start)
+
+
+_checked = [False]
+
+
+def _lite_version():
+    try:
+        import LiteCommon
+        return LiteCommon.LITE_VERSION
+    except Exception:
+        return "?"
+
+
+def _version_label(mw):
+    """'FreeCAD Lite 1.1.4-r2' at the bottom right, so you always know which fix is installed."""
+    from PySide import QtGui
+    sb = mw.statusBar()
+    for w in sb.findChildren(QtGui.QLabel):
+        if w.objectName() == "LiteVersion":
+            return
+    lab = QtGui.QLabel("FreeCAD Lite %s  |  Built by A.S.P." % _lite_version())
+    lab.setObjectName("LiteVersion")
+    lab.setStyleSheet("color:#f5a623; padding:0 8px;")
+    sb.addPermanentWidget(lab)
+
+
+def _self_test():
+    """Check the Lite tools can load; problems go to user\\Lite-log.txt and a status message."""
+    bad = []
+    for mod in ("LiteCommon", "Planar", "PdfVector", "TwoViewTo3D", "SectionWizard", "QuickSectionTool"):
+        try:
+            __import__(mod)
+        except Exception as e:
+            bad.append("%s (%s)" % (mod, e))
+    try:
+        import importDXF  # noqa
+    except Exception as e:
+        bad.append("DXF import (%s)" % e)
+    try:
+        import LiteCommon
+        LiteCommon.log("start: Lite %s, FreeCAD %s, problems: %s" %
+                       (_lite_version(), ".".join(App.Version()[:3]), "; ".join(bad) or "none"))
+        home = os.environ.get("FREECAD_USER_HOME", "")
+        if home:
+            t = os.path.join(home, "write-test.tmp")
+            with open(t, "w") as fh:
+                fh.write("ok")
+            os.remove(t)
+    except Exception as e:
+        bad.append("settings folder not writable (%s). Put FreeCAD Lite in C:\\ not Program Files" % e)
+    if bad:
+        try:
+            _main_window().statusBar().showMessage("Lite self-test: " + "; ".join(bad), 30000)
+        except Exception:
+            pass
+
+
+def hint_not_lite():
+    """Started with FreeCAD.exe instead of FreeCAD-Lite.bat: say how to get the Lite tools."""
+    from PySide import QtCore
+
+    def _show(n=[0]):
+        mw = _main_window()
+        if mw is None:
+            n[0] += 1
+            if n[0] < 10:
+                QtCore.QTimer.singleShot(1000, _show)
+            return
+        mw.statusBar().showMessage("This is plain FreeCAD. For FreeCAD Lite tools start FreeCAD-Lite.bat "
+                                   "(or the FreeCAD Lite desktop shortcut).", 60000)
+    QtCore.QTimer.singleShot(3000, _show)

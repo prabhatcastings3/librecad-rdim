@@ -3,9 +3,11 @@
 import os
 import FreeCAD as App
 
-if os.environ.get("FREECAD_LITE") == "1":
-    try:
-        import LiteUIGui
+try:
+    import LiteUIGui
+    if os.environ.get("FREECAD_LITE") == "1":
         LiteUIGui.start()
-    except Exception as e:
-        App.Console.PrintLog("LiteUI: %s\n" % e)
+    else:
+        LiteUIGui.hint_not_lite()
+except Exception as e:
+    App.Console.PrintLog("LiteUI: %s\n" % e)

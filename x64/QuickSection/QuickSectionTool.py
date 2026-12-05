@@ -39,8 +39,9 @@ def _section_dirs(view, name):
     z = Vector(view.Direction)
     z.normalize()
     x = Vector(view.XDirection) if hasattr(view, 'XDirection') else Vector(1, 0, 0)
-    if x.Length < 1e-9:
-        x = Vector(1, 0, 0)
+    if x.Length < 1e-9 or abs(x.dot(z)) > 0.999:
+        x = Vector(1, 0, 0) if abs(z.x) < 0.9 else Vector(0, 1, 0)
+    x = x - z * x.dot(z)
     x.normalize()
     y = z.cross(x)
     y.normalize()
@@ -61,11 +62,72 @@ def _centre(view):
 
 
 def _next_symbol(doc):
-    used = set(o.SectionSymbol for o in doc.Objects if o.isDerivedFrom('TechDraw::DrawViewSection'))
-    for c in string.ascii_uppercase:
-        if c not in used:
-            return c
-    return 'A'
+    import LiteCommon
+    return LiteCommon.next_letter(doc)
+
+
+def _axes(view):
+    z = Vector(view.Direction)
+    z.normalize()
+    x = Vector(view.XDirection) if hasattr(view, 'XDirection') else Vector(1, 0, 0)
+    if x.Length < 1e-9 or abs(x.dot(z)) > 0.999:
+        x = Vector(1, 0, 0) if abs(z.x) < 0.9 else Vector(0, 1, 0)
+    x = x - z * x.dot(z)
+    x.normalize()
+    y = z.cross(x)
+    y.normalize()
+    return x, y, z
+
+
+def cut_crosses(view, sk):
+    """True when the cut line really goes through the part."""
+    import Part
+    shapes = [s.Shape for s in view.Source if hasattr(s, 'Shape') and not s.Shape.isNull()]
+    if not shapes or sk is None or sk.Shape.isNull() or not sk.Shape.Edges:
+        return False
+    x, y, z = _axes(view)
+    d = max(s.BoundBox.DiagonalLength for s in shapes) * 2 + 10
+    w = sk.Shape.copy()
+    w.translate(z * d)
+    face = w.extrude(z * (-2 * d))
+    for s in shapes:
+        try:
+            if s.section(face).Edges:
+                return True
+        except Exception:
+            return True   # cannot check: do not block
+    return False
+
+
+def create_section(view, side, sym, origin, sk=None, strategy='Offset'):
+    """One place that makes every section view (full, offset, aligned)."""
+    import LiteCommon
+    page = _page_of(view)
+    doc = view.Document
+    normal, xdir = _section_dirs(view, side)
+    if sk is None:
+        sec = doc.addObject('TechDraw::DrawViewSection', 'Section')
+    else:
+        sec = doc.addObject('TechDraw::DrawComplexSection', 'ComplexSection')
+        sec.CuttingToolWireObject = sk
+        sec.ProjectionStrategy = strategy
+    sec.Source = view.Source
+    sec.BaseView = view
+    sec.ScaleType = view.ScaleType
+    page.addView(sec)
+    sec.Scale = LiteCommon.view_scale(view)
+    sec.SectionDirection = side
+    sec.Direction = normal
+    sec.SectionNormal = normal
+    if hasattr(sec, 'XDirection'):
+        sec.XDirection = xdir
+    sec.SectionOrigin = origin
+    sec.SectionSymbol = sym
+    sec.Label = 'Section %s-%s' % (sym, sym)
+    x, y = LiteCommon.free_spot(page, view, side, skip=sec.Name)
+    sec.X = x
+    sec.Y = y
+    return sec
 
 
 class Dlg(QtGui.QDialog):
@@ -120,38 +182,12 @@ def run():
         name = d.choice
         normal, xdir = _section_dirs(view, name)
         origin = _centre(view) + normal * d.off.value()
-        sec = doc.addObject('TechDraw::DrawViewSection', 'Section')
-        sec.Source = view.Source
-        sec.BaseView = view
-        sec.ScaleType = view.ScaleType
-        page.addView(sec)
-        sec.Scale = view.Scale
-        sec.SectionDirection = name
-        sec.Direction = normal
-        sec.SectionNormal = normal
-        if hasattr(sec, 'XDirection'):
-            sec.XDirection = xdir
-        sec.SectionOrigin = origin
-        sym = d.sym.text().strip() or 'A'
-        sec.SectionSymbol = sym
-        sec.Label = 'Section %s-%s' % (sym, sym)
-        # place beside the base view, on the side you look towards
-        gap = 120.0
-        dx = {'Right': gap, 'Left': -gap}.get(name, 0.0)
-        dy = {'Up': gap, 'Down': -gap}.get(name, 0.0)
-        bx, by = view.X, view.Y
-        try:
-            for o in view.InList:
-                if o.isDerivedFrom('TechDraw::DrawProjGroup'):
-                    bx += o.X
-                    by += o.Y
-        except Exception:
-            pass
-        sec.X = bx + dx
-        sec.Y = by + dy
+        sym = d.sym.text().strip() or _next_symbol(doc)
+        create_section(view, name, sym, origin)
         doc.commitTransaction()
     except Exception as e:
         doc.abortTransaction()
-        QtGui.QMessageBox.warning(_mw(), 'Quick Section', 'Failed: %s' % e)
+        import LiteCommon
+        LiteCommon.fail('Quick Section', e)
         return
     doc.recompute()

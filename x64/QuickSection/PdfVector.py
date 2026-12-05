@@ -173,18 +173,7 @@ class Pdf(object):
 
     def stream(self, o):
         o = self.get(o)
-        raw = o.get('__stream__', b'')
-        f = self.get(o.get('Filter'))
-        fl = f if isinstance(f, list) else ([f] if f else [])
-        for x in fl:
-            if x == 'FlateDecode':
-                try:
-                    raw = zlib.decompress(raw)
-                except Exception:
-                    raw = zlib.decompressobj().decompress(raw)
-            else:
-                return b''
-        return raw
+        return _decode(self, o)
 
     def _objstm(self):
         for n in list(self.objs):
@@ -263,26 +252,83 @@ def _resources(pdf, page):
     return r or {}
 
 
-def read_page(data, page_no=1):
-    """Returns (paths, (w, h)). Each path: list of segments ('L', p0, p1) or ('C', p0, p1, p2, p3), in pt."""
+def _inherit(pdf, page, key):
+    p = page
+    for _ in range(30):
+        if p is None:
+            return None
+        if p.get(key) is not None:
+            return pdf.get(p.get(key))
+        p = pdf.get(p.get('Parent'))
+    return None
+
+
+def _pdf_str(b):
+    try:
+        b = b.replace(b'\\(', b'(').replace(b'\\)', b')')
+        return b.decode('latin-1')
+    except Exception:
+        return ''
+
+
+def read_page_full(data, page_no=1):
+    """dict: paths (stroked, solid), widths, hidden (dashed paths), wh, text, rotate. Units: pt, page upright."""
     pdf = Pdf(data)
     pages = pdf.pages()
     if not pages:
         raise RuntimeError('No pages found in PDF')
     page = pages[max(0, min(page_no, len(pages)) - 1)]
-    mb = [float(pdf.get(x)) for x in pdf.get(page.get('MediaBox', [0, 0, 595, 842]))]
+    box = _inherit(pdf, page, 'CropBox') or _inherit(pdf, page, 'MediaBox') or [0, 0, 595, 842]
+    mb = [float(pdf.get(x)) for x in box]
+    rot = int(float(_inherit(pdf, page, 'Rotate') or 0)) % 360
     cont = pdf.get(page.get('Contents'))
     streams = cont if isinstance(cont, list) else [page.get('Contents')]
     content = b'\n'.join(pdf.stream(s) for s in streams)
     paths = []
-    _run(pdf, content, _resources(pdf, page), [1, 0, 0, 1, 0, 0], paths, 0)
-    return paths, (mb[2] - mb[0], mb[3] - mb[1])
+    meta = {'w': [], 'hidden': [], 'text': []}
+    _run(pdf, content, _resources(pdf, page), [1, 0, 0, 1, 0, 0], paths, 0, meta)
+    w, h = mb[2] - mb[0], mb[3] - mb[1]
+
+    def R(p):
+        x, y = p[0] - mb[0], p[1] - mb[1]
+        if rot == 90:
+            return (y, w - x)
+        if rot == 180:
+            return (w - x, h - y)
+        if rot == 270:
+            return (h - y, x)
+        return (x, y)
+
+    def RP(sp):
+        return [tuple([seg[0]] + [R(q) for q in seg[1:]]) for seg in sp]
+
+    paths = [RP(sp) for sp in paths]
+    hidden = [RP(sp) for sp in meta['hidden']]
+    wh = (h, w) if rot in (90, 270) else (w, h)
+    return {'paths': paths, 'widths': meta['w'], 'hidden': hidden, 'wh': wh,
+            'text': ' '.join(meta['text']), 'rotate': rot}
 
 
-def _run(pdf, content, res, ctm0, paths, depth):
+def read_page(data, page_no=1):
+    """Returns (paths, (w, h)). Each path: list of segments ('L', p0, p1) or ('C', p0, p1, p2, p3), in pt."""
+    d = read_page_full(data, page_no)
+    return d['paths'], d['wh']
+
+
+def find_scale(text):
+    """'SCALE 1:2' in the title block -> '1:2' (or None)."""
+    m = re.search(r'SCALE\s*[:=]?\s*(\d+(?:\.\d+)?)\s*[:/]\s*(\d+(?:\.\d+)?)', text or '', re.I)
+    if m:
+        return '%s:%s' % (m.group(1), m.group(2))
+    return None
+
+
+def _run(pdf, content, res, ctm0, paths, depth, meta=None):
+    meta = meta if meta is not None else {'w': [], 'hidden': [], 'text': []}
     st = []
     ctm = list(ctm0)
     dash = False
+    lw = 1.0
     cur = []          # current path: list of subpaths
     sub = None
     start = pos = None
@@ -310,12 +356,17 @@ def _run(pdf, content, res, ctm0, paths, depth):
             elif v == 'ET':
                 in_text = False
             elif in_text:
-                pass
+                if v in ('Tj', "'", '"') and a and isinstance(a[-1], tuple):
+                    meta['text'].append(_pdf_str(a[-1][1]))
+                elif v == 'TJ' and a and isinstance(a[0], list):
+                    meta['text'].append(''.join(_pdf_str(x[1]) for x in a[0] if isinstance(x, tuple)))
             elif v == 'q':
-                st.append((list(ctm), dash))
+                st.append((list(ctm), dash, lw))
             elif v == 'Q':
                 if st:
-                    ctm, dash = st.pop()
+                    ctm, dash, lw = st.pop()
+            elif v == 'w' and a:
+                lw = float(a[-1])
             elif v == 'cm':
                 ctm = _mul([float(x) for x in a[-6:]], ctm)
             elif v == 'd':
@@ -353,8 +404,15 @@ def _run(pdf, content, res, ctm0, paths, depth):
                     for sp in cur:
                         if sp and sp[0][1] != sp[-1][-1]:
                             sp.append(('L', sp[-1][-1], sp[0][1]))
-                if not dash:
-                    paths.extend(sp for sp in cur if sp)
+                scale = abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]) ** 0.5
+                for sp in cur:
+                    if not sp:
+                        continue
+                    if dash:
+                        meta['hidden'].append(sp)
+                    else:
+                        paths.append(sp)
+                        meta['w'].append(lw * scale)
                 cur, sub = [], None
             elif v in ('f', 'F', 'f*', 'n'):
                 cur, sub = [], None
@@ -363,20 +421,83 @@ def _run(pdf, content, res, ctm0, paths, depth):
                 if isinstance(xo, dict) and xo.get('Subtype') == 'Form':
                     m = [float(t) for t in pdf.get(xo.get('Matrix', [1, 0, 0, 1, 0, 0]))]
                     r2 = pdf.get(xo.get('Resources')) or res
-                    _run(pdf, pdf.stream_obj(xo) if hasattr(pdf, 'stream_obj') else _stream_of(pdf, xo),
-                         r2, _mul(m, ctm), paths, depth + 1)
+                    _run(pdf, _stream_of(pdf, xo), r2, _mul(m, ctm), paths, depth + 1, meta)
         except Exception:
             pass
 
 
 def _stream_of(pdf, o):
+    return _decode(pdf, o)
+
+
+def _a85(raw):
+    raw = bytes(c for c in raw if c not in b' \t\r\n')
+    if raw.startswith(b'<~'):
+        raw = raw[2:]
+    end = raw.find(b'~>')
+    if end >= 0:
+        raw = raw[:end]
+    import base64
+    return base64.a85decode(raw)
+
+
+def _lzw(data):
+    out, table, prev = bytearray(), [bytes([i]) for i in range(256)] + [b'', b''], b''
+    bits, buf, nbits, code_len = 0, 0, 0, 9
+    i = 0
+    while True:
+        while nbits < code_len and i < len(data):
+            buf = (buf << 8) | data[i]
+            nbits += 8
+            i += 1
+        if nbits < code_len:
+            break
+        nbits -= code_len
+        code = (buf >> nbits) & ((1 << code_len) - 1)
+        if code == 256:
+            table = table[:258]
+            code_len, prev = 9, b''
+            continue
+        if code == 257:
+            break
+        if code < len(table):
+            entry = table[code]
+            if prev:
+                table.append(prev + entry[:1])
+        else:
+            entry = prev + prev[:1]
+            table.append(entry)
+        out += entry
+        prev = entry
+        if len(table) + 1 >= (1 << code_len) and code_len < 12:
+            code_len += 1
+    return bytes(out)
+
+
+def _decode(pdf, o):
+    if not isinstance(o, dict):
+        return b''
     raw = o.get('__stream__', b'')
     f = pdf.get(o.get('Filter'))
     fl = f if isinstance(f, list) else ([f] if f else [])
     for x in fl:
-        if x == 'FlateDecode':
-            raw = zlib.decompressobj().decompress(raw)
-        else:
+        x = pdf.get(x)
+        try:
+            if x in ('FlateDecode', 'Fl'):
+                try:
+                    raw = zlib.decompress(raw)
+                except Exception:
+                    raw = zlib.decompressobj().decompress(raw)
+            elif x in ('ASCII85Decode', 'A85'):
+                raw = _a85(raw)
+            elif x in ('ASCIIHexDecode', 'AHx'):
+                h = bytes(c for c in raw if c in b'0123456789abcdefABCDEF')
+                raw = bytes.fromhex((h + b'0' if len(h) % 2 else h).decode())
+            elif x in ('LZWDecode', 'LZW'):
+                raw = _lzw(raw)
+            else:
+                return b''
+        except Exception:
             return b''
     return raw
 
@@ -420,17 +541,37 @@ def split_views(paths, page_wh, tol=0.6):
     pw, ph = page_wh
     # drop the border / title block frame
     cl = [c for c in cl if (c[1][2] - c[1][0]) * (c[1][3] - c[1][1]) < 0.5 * pw * ph]
+    # title block: a group sitting in the bottom-right corner made of a grid of boxes
+    def _tb(c):
+        b = c[1]
+        return b[2] > pw * 0.94 and b[1] < ph * 0.06 and sum(len(paths[i]) for i in c[0]) >= 6 and \
+            (b[2] - b[0]) > pw * 0.15 and (b[3] - b[1]) < ph * 0.4 and _boxy(c[0])
+    def _boxy(g):
+        hv = tot = 0
+        for i in g:
+            for seg in paths[i]:
+                if seg[0] == 'L':
+                    tot += 1
+                    if abs(seg[1][0] - seg[2][0]) < 0.01 or abs(seg[1][1] - seg[2][1]) < 0.01:
+                        hv += 1
+                else:
+                    tot += 1
+        return tot and hv > 0.9 * tot
+    cl = [c for c in cl if not _tb(c)]
     cl.sort(key=lambda c: -(c[1][2] - c[1][0]) * (c[1][3] - c[1][1]))
     out = []
     for g, b in cl:
         host = None
         for o in out:
             ob = o[1]
-            if ob[0] - tol <= b[0] and ob[1] - tol <= b[1] and b[2] <= ob[2] + tol and b[3] <= ob[3] + tol:
+            # inside, or touching / overlapping a bigger view (boss on top of a plate, T-joints)
+            if b[0] <= ob[2] + tol and b[2] >= ob[0] - tol and b[1] <= ob[3] + tol and b[3] >= ob[1] - tol:
                 host = o
                 break
         if host is not None:
             host[0] += g
+            ob = host[1]
+            host[1] = (min(ob[0], b[0]), min(ob[1], b[1]), max(ob[2], b[2]), max(ob[3], b[3]))
         else:
             out.append([list(g), b])
     big = max([(b[2] - b[0]) * (b[3] - b[1]) for g, b in out] or [0])

@@ -62,34 +62,14 @@ def run():
     if not ex() or not d.choice:
         return
     name = d.choice
+    import LiteCommon
+    if not QS.cut_crosses(view, sk):
+        LiteCommon.info('Complex Section', 'The cut line %s does not cross the part.\nEdit it so it goes through the part.' % sk.Label)
+        return
     doc.openTransaction('Complex Section')
     try:
-        normal, xdir = QS._section_dirs(view, name)
-        sec = doc.addObject('TechDraw::DrawComplexSection', 'ComplexSection')
-        sec.Source = view.Source
-        sec.BaseView = view
-        sec.CuttingToolWireObject = sk
-        sec.ProjectionStrategy = 'Offset'
-        sec.ScaleType = view.ScaleType
-        page.addView(sec)
-        sec.Scale = view.Scale
-        sec.SectionDirection = name
-        sec.Direction = normal
-        sec.SectionNormal = normal
-        if hasattr(sec, 'XDirection'):
-            sec.XDirection = xdir
-        sec.SectionOrigin = QS._centre(view)
-        sym = d.sym.text().strip() or 'A'
-        sec.SectionSymbol = sym
-        sec.Label = 'Section %s-%s' % (sym, sym)
-        gap = 120.0
-        bx, by = view.X, view.Y
-        for o in view.InList:
-            if o.isDerivedFrom('TechDraw::DrawProjGroup'):
-                bx += o.X
-                by += o.Y
-        sec.X = bx + {'Right': gap, 'Left': -gap}.get(name, 0.0)
-        sec.Y = by + {'Up': gap, 'Down': -gap}.get(name, 0.0)
+        sym = d.sym.text().strip() or QS._next_symbol(doc)
+        QS.create_section(view, name, sym, QS._centre(view), sk, 'Offset')
         try:
             sk.ViewObject.Visibility = False
         except Exception:
@@ -97,6 +77,6 @@ def run():
         doc.commitTransaction()
     except Exception as e:
         doc.abortTransaction()
-        QtGui.QMessageBox.warning(mw, 'Complex Section', 'Failed: %s' % e)
+        LiteCommon.fail('Complex Section', e)
         return
     doc.recompute()

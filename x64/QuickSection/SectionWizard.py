@@ -7,6 +7,7 @@ import FreeCADGui as Gui
 from FreeCAD import Vector
 from PySide import QtGui, QtCore
 import QuickSectionTool as QS
+import LiteCommon as LC
 
 TYPES = (
     ('Full', 'Full section', 'Click once where to cut.'),
@@ -40,22 +41,11 @@ def _axes(view):
 
 
 def _num(q):
-    """FreeCAD 1.1.4 gives X / Y as Quantity (mm): take the plain number."""
-    try:
-        return float(q.Value)
-    except Exception:
-        try:
-            return float(q)
-        except Exception:
-            return 0.0
+    return LC.num(q)
+
 
 def _view_xy(view):
-    bx, by = _num(view.X), _num(view.Y)
-    for o in view.InList:
-        if o.isDerivedFrom('TechDraw::DrawProjGroup'):
-            bx += _num(o.X)
-            by += _num(o.Y)
-    return bx, by
+    return LC.view_xy(view)
 
 
 def _rez():
@@ -103,9 +93,16 @@ class Picker(QtCore.QObject):
         self.pts = []
         self.marks = []
         self.need = NEED.get(kind)
+        self.alive = True
         gv.viewport().installEventFilter(self)
         gv.installEventFilter(self)
         gv.setFocus()
+        try:
+            mdi = _mw().findChild(QtGui.QMdiArea)
+            mdi.subWindowActivated.connect(self._tab_changed)
+            self.mdi = mdi
+        except Exception:
+            self.mdi = None
         self.status('%s: %s  (Esc = cancel)' % (kind, dict((t[0], t[2]) for t in TYPES)[kind]))
 
     def status(self, msg):
@@ -115,21 +112,48 @@ class Picker(QtCore.QObject):
             pass
         App.Console.PrintMessage('Section: %s\n' % msg)
 
+    def _tab_changed(self, *a):
+        if self.alive:
+            self.stop()
+            self.status('cancelled (page tab changed)')
+
     def stop(self):
+        if not self.alive:
+            return
+        self.alive = False
+        try:
+            if self.mdi is not None:
+                self.mdi.subWindowActivated.disconnect(self._tab_changed)
+        except Exception:
+            pass
         try:
             self.gv.viewport().removeEventFilter(self)
             self.gv.removeEventFilter(self)
         except Exception:
             pass
-        sc = self.gv.scene()
-        for m in self.marks:
-            try:
-                sc.removeItem(m)
-            except Exception:
-                pass
+        try:
+            sc = self.gv.scene()
+            for m in self.marks:
+                try:
+                    sc.removeItem(m)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        self.marks = []
         _active[0] = None
 
     def eventFilter(self, obj, ev):
+        try:
+            return self._event(obj, ev)
+        except Exception as e:
+            self.stop()
+            LC.fail('Section', e)
+            return True
+
+    def _event(self, obj, ev):
+        if not self.alive:
+            return False
         t = ev.type()
         if t == QtCore.QEvent.KeyPress:
             if ev.key() == QtCore.Qt.Key_Escape:
@@ -163,10 +187,7 @@ class Picker(QtCore.QObject):
             q = self.pts[-1][1]
             self.marks.append(sc.addLine(q.x(), q.y(), sp.x(), sp.y(), pen))
         f = _rez()
-        bx, by = _view_xy(self.view)
-        s = _num(self.view.Scale) or 1.0
-        u = (sp.x() / f - bx) / s
-        v = (-sp.y() / f - by) / s
+        u, v = LC.page_to_view(self.view, sp.x() / f, -sp.y() / f)
         self.pts.append(((u, v), QtCore.QPointF(sp)))
         if self.need and len(self.pts) >= self.need:
             self.finish()
@@ -180,7 +201,7 @@ class Picker(QtCore.QObject):
         if len(pts) < low:
             self.status('not enough points, cancelled')
             return
-        QtCore.QTimer.singleShot(0, lambda: make(self.view, self.kind, pts))
+        QtCore.QTimer.singleShot(0, lambda: LC.guard('Section', make, self.view, self.kind, pts))
 
 
 def run():
@@ -219,31 +240,6 @@ def _ask_side(view, title):
     return d.choice, (d.sym.text().strip() or 'A')
 
 
-def _place(sec, view, side, gap=120.0):
-    bx, by = _view_xy(view)
-    sec.X = bx + {'Right': gap, 'Left': -gap}.get(side, 0.0)
-    sec.Y = by + {'Up': gap, 'Down': -gap}.get(side, 0.0)
-
-
-def _setup_section(sec, view, side, sym, origin):
-    page = QS._page_of(view)
-    normal, xdir = QS._section_dirs(view, side)
-    sec.Source = view.Source
-    sec.BaseView = view
-    sec.ScaleType = view.ScaleType
-    page.addView(sec)
-    sec.Scale = view.Scale
-    sec.SectionDirection = side
-    sec.Direction = normal
-    sec.SectionNormal = normal
-    if hasattr(sec, 'XDirection'):
-        sec.XDirection = xdir
-    sec.SectionOrigin = origin
-    sec.SectionSymbol = sym
-    sec.Label = 'Section %s-%s' % (sym, sym)
-    _place(sec, view, side)
-
-
 def _profile(view, pts, sym):
     x, y, z = _axes(view)
     c = QS._centre(view)
@@ -278,41 +274,56 @@ def _profile(view, pts, sym):
 
 
 def _half(view, uv, side, sym):
-    import Part
+    """Half section, linked to the model (updates when the part changes)."""
     x, y, z = _axes(view)
     o = _p3(view, uv)
-    shapes = [s.Shape for s in view.Source if hasattr(s, 'Shape') and not s.Shape.isNull()]
-    if not shapes:
+    srcs = [s for s in view.Source if hasattr(s, 'Shape') and not s.Shape.isNull()]
+    if not srcs:
         raise RuntimeError('no 3D shape in this view')
-    shp = shapes[0] if len(shapes) == 1 else Part.makeCompound(shapes)
-    L = shp.BoundBox.DiagonalLength * 2 + 10
-    # the half you see cut: Right/Left/Up/Down of the clicked centre
+    doc = view.Document
+    L = max(s.Shape.BoundBox.DiagonalLength for s in srcs) * 2 + 10
     sdir = {'Right': x, 'Left': x * -1, 'Up': y, 'Down': y * -1}[side]
     other = z.cross(sdir)
-    box = Part.makeBox(L, L, L)
-    m = App.Matrix(sdir.x, other.x, z.x, 0, sdir.y, other.y, z.y, 0, sdir.z, other.z, z.z, 0, 0, 0, 0, 1)
-    box.transformShape(m)
-    box.translate(o - other * (L / 2.0))
-    cut = shp.cut(box)
-    doc = view.Document
-    f = doc.addObject('Part::Feature', 'HalfSection_%s' % sym)
-    f.Shape = cut
-    try:
-        f.ViewObject.Visibility = False
-    except Exception:
-        pass
+    box = doc.addObject('Part::Box', 'HalfCutTool_%s' % sym)
+    box.Length = L
+    box.Width = L
+    box.Height = L
+    rot = App.Rotation(App.Matrix(sdir.x, other.x, z.x, 0, sdir.y, other.y, z.y, 0, sdir.z, other.z, z.z, 0, 0, 0, 0, 1))
+    box.Placement = App.Placement(o - other * (L / 2.0), rot)
+    if len(srcs) == 1:
+        base = srcs[0]
+    else:
+        base = doc.addObject('Part::Compound', 'HalfBase_%s' % sym)
+        base.Links = srcs
+    cut = doc.addObject('Part::Cut', 'HalfSection_%s' % sym)
+    cut.Base = base
+    cut.Tool = box
+    doc.recompute()
+    for ob in (box, cut) + ((base,) if base not in srcs else ()):
+        try:
+            ob.ViewObject.Visibility = False
+        except Exception:
+            pass
+    for s in srcs:
+        try:
+            s.ViewObject.Visibility = True
+        except Exception:
+            pass
+    if cut.Shape.isNull() or cut.Shape.Volume < 1e-6:
+        raise RuntimeError('half cut gave an empty part, click nearer the centre')
     hv = doc.addObject('TechDraw::DrawViewPart', 'HalfSection')
-    QS._page_of(view).addView(hv)
-    hv.Source = [f]
+    page = QS._page_of(view)
+    page.addView(hv)
+    hv.Source = [cut]
     hv.Direction = view.Direction
     if hasattr(view, 'XDirection'):
         hv.XDirection = view.XDirection
     hv.ScaleType = view.ScaleType
-    hv.Scale = view.Scale
+    hv.Scale = LC.view_scale(view)
     hv.Label = 'Half Section %s-%s' % (sym, sym)
-    bx, by = _view_xy(view)
-    hv.X = bx + 150.0
-    hv.Y = by
+    px, py = LC.free_spot(page, view, 'Right', skip=hv.Name)
+    hv.X = px
+    hv.Y = py
     return hv
 
 
@@ -321,12 +332,7 @@ def make(view, kind, pts):
     try:
         if kind == 'Detail':
             (u0, v0), (u1, v1) = pts[0], pts[1]
-            sym = QS._next_symbol(doc)
-            used = set(getattr(o, 'Reference', '') for o in doc.Objects if o.isDerivedFrom('TechDraw::DrawViewDetail'))
-            for c in 'ABCDEFGHJKLMNPRSTUVWXYZ':
-                if c not in used:
-                    sym = c
-                    break
+            sym = LC.next_letter(doc)
             doc.openTransaction('Detail')
             dv = doc.addObject('TechDraw::DrawViewDetail', 'Detail')
             QS._page_of(view).addView(dv)
@@ -338,12 +344,13 @@ def make(view, kind, pts):
             dv.AnchorPoint = Vector(u0, v0, 0)
             dv.Radius = max(1.0, math.hypot(u1 - u0, v1 - v0))
             dv.ScaleType = 'Custom'
-            dv.Scale = (_num(view.Scale) or 1.0) * 2.0
+            dv.Scale = LC.view_scale(view) * 2.0
             dv.Reference = sym
             dv.Label = 'Detail %s' % sym
-            bx, by = _view_xy(view)
-            dv.X = bx + 150.0
-            dv.Y = by - 100.0
+            r2 = dv.Radius * dv.Scale + 5
+            px, py = LC.free_spot(QS._page_of(view), view, 'Right', (r2, r2), skip=dv.Name)
+            dv.X = px
+            dv.Y = py
             doc.commitTransaction()
         elif kind == 'Half':
             side, sym = _ask_side(view, 'Half Section: which half is cut?')
@@ -362,21 +369,20 @@ def make(view, kind, pts):
                 c = QS._centre(view)
                 o = _p3(view, pts[0])
                 origin = c + normal * normal.dot(o - c)
-                sec = doc.addObject('TechDraw::DrawViewSection', 'Section')
-                _setup_section(sec, view, side, sym, origin)
+                QS.create_section(view, side, sym, origin)
             else:
                 sk = _profile(view, pts, sym)
-                sec = doc.addObject('TechDraw::DrawComplexSection', 'ComplexSection')
-                sec.CuttingToolWireObject = sk
-                sec.ProjectionStrategy = 'Aligned' if kind == 'Aligned' else 'Offset'
-                _setup_section(sec, view, side, sym, QS._centre(view))
+                if not QS.cut_crosses(view, sk):
+                    raise RuntimeError('the cut line does not cross the part. Click points across the part.')
+                QS.create_section(view, side, sym, QS._centre(view), sk,
+                                  'Aligned' if kind == 'Aligned' else 'Offset')
             doc.commitTransaction()
     except Exception as e:
         try:
             doc.abortTransaction()
         except Exception:
             pass
-        QtGui.QMessageBox.warning(_mw(), 'Section', 'Failed: %s' % e)
+        LC.fail('Section', e)
         return
     doc.recompute()
     App.Console.PrintMessage('Section: %s done.\n' % kind)
