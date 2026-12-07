@@ -16,6 +16,13 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r15 (7 Dec 2026)  - add-on update (or press Check for Update at the bottom right)
+- Cut Face to Me (3D Section bar): one click turns the piece(s) so the cut face looks straight at you in the
+  current view; two pieces go side by side. Click one piece first to turn only that one. The Section Face hatch
+  now turns and moves with the piece. Also in Rotate Pieces as the "Cut face to me" button
+- Rotate Pieces: axis names now "Screen vertical (turn left-right)" and "Screen horizontal (tip toward you)";
+  with nothing clicked it turns all pieces instead of stopping
+
 1.1.4-r14 (7 Dec 2026)  - add-on update (or press Check for Update at the bottom right)
 - Section Face (3D Section bar): shows / hides the cut surface with hatch lines in the 3D model, only where there is material.
   Linked: it follows the part and Edit Lines. Pieces go see-through while it shows

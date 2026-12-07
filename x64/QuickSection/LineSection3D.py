@@ -199,9 +199,9 @@ def axis_vector(name, view_dir=None, view_up=None, view_right=None, custom=None)
         v = App.Vector(*[1.0 if n == a else 0.0 for a in 'xyz'])
     elif 'flat' in n:
         v = App.Vector(view_dir or App.Vector(0, 0, 1))
-    elif 'left' in n:      # screen left-right: turn about the screen's up axis
+    elif 'left' in n or 'vertical' in n:      # screen left-right: turn about the screen's up axis
         v = App.Vector(view_up or App.Vector(0, 1, 0))
-    elif 'up' in n:        # screen up-down: turn about the screen's right axis
+    elif 'up' in n or 'horizontal' in n:        # screen up-down: turn about the screen's right axis
         v = App.Vector(view_right or App.Vector(1, 0, 0))
     else:
         raise RuntimeError('unknown axis %s' % name)
@@ -244,6 +244,57 @@ def move_pieces(grp, objs, vec):
         o.Placement = pl
     grp.Document.recompute()
     return objs
+
+
+def cut_normal(grp, o):
+    """Outward normal of the piece's biggest cut face, as the piece sits now (None if not found)."""
+    wall = grp.Document.getObject(grp.Name + '_Wall')
+    sh = o.Shape.copy()
+    sh.Placement = App.Placement()
+    best, area = None, 0.0
+    for f in sh.Faces:
+        try:
+            if f.Surface.__class__.__name__ != 'Plane' or f.Area <= area:
+                continue
+            if wall is not None:
+                p = Part.Vertex(f.CenterOfMass)
+                if p.distToShape(wall.Shape)[0] > 1e-3:
+                    continue
+            u0, u1, v0, v1 = f.ParameterRange
+            best, area = App.Vector(f.normalAt((u0 + u1) / 2, (v0 + v1) / 2)), f.Area
+        except Exception:
+            pass
+    if best is None:
+        return None
+    return o.Placement.Rotation.multVec(best)
+
+
+def face_to_me(grp, objs, view_dir, about='piece'):
+    """Turn each piece so its cut face looks straight at you (square to the screen)."""
+    objs = list(objs) if objs else pieces(grp)
+    to_me = App.Vector(view_dir) * -1.0
+    to_me.normalize()
+    cen = turn_centres(objs, about)
+    done = []
+    for o, c in zip(objs, cen):
+        n = cut_normal(grp, o)
+        if n is None:
+            continue
+        r = App.Placement(App.Vector(), App.Rotation(n, to_me), c)
+        o.Placement = r.multiply(o.Placement)
+        done.append(o)
+    if done:
+        try:
+            import SectionFace as SF
+            f = SF.face_of(grp)
+            if f is not None:
+                SF.follow(f, done[0])
+        except Exception as e:
+            LC.log('face follow: %s' % e)
+    grp.Document.recompute()
+    if not done:
+        raise RuntimeError('could not find the cut face on these pieces.')
+    return done
 
 
 def rotate_from(objs, bases, axis, deg, centres):
@@ -825,7 +876,7 @@ def _do_newfile(g):
     LC.info('Pieces to New File', 'Saved:\n%s\n\nIt is open in a new tab.' % path)
 
 
-ROT_AXES = ('Screen (spin flat)', 'Screen left-right', 'Screen up-down', 'X', 'Y', 'Z', 'Custom')
+ROT_AXES = ('Screen vertical (turn left-right)', 'Screen horizontal (tip toward you)', 'Screen flat (spin)', 'X', 'Y', 'Z', 'Custom')
 
 
 def _view_axes():
@@ -849,7 +900,7 @@ def _who_targets(g, who):
         return grp, ps
     sel = [o for o in Gui.Selection.getSelection() if o in ps]
     if not sel:
-        raise RuntimeError('click one or more pieces first (Ctrl+click for more), or choose "All pieces".')
+        return grp, ps   # nothing clicked: turn all pieces
     return grp, sel
 
 
@@ -931,6 +982,9 @@ def _do_rotate(g):
     live = QtGui.QCheckBox('Live preview (pieces turn while you change the angle; Apply keeps it)')
     live.setChecked(True)
     lay.addRow(live)
+    fm = QtGui.QPushButton('Cut face to me')
+    fm.setToolTip('One click: turn the piece(s) so the cut face looks straight at you in this view')
+    lay.addRow(fm)
     bt = {}
     for t in ('Apply', 'Turn back', 'Reset', 'Close'):
         bt[t] = QtGui.QPushButton(t)
@@ -1041,6 +1095,17 @@ def _do_rotate(g):
         except Exception as e:
             LC.info('Rotate Pieces', str(e))
 
+    def face_me():
+        try:
+            restore()
+            grp, objs = _who_targets(g, who)
+            grp.Document.openTransaction('Cut face to me')
+            face_to_me(grp, objs, _view_axes()[0], about() if ab.currentIndex() != 2 else 'piece')
+            grp.Document.commitTransaction()
+            set_angle(0.0)
+        except Exception as e:
+            LC.info('Rotate Pieces', str(e))
+
     def reset():
         try:
             restore()
@@ -1062,6 +1127,7 @@ def _do_rotate(g):
         w.currentIndexChanged.connect(changed)
     live.toggled.connect(lambda on: (not on) and restore())
     pick.clicked.connect(do_pick)
+    fm.clicked.connect(face_me)
     bt['Apply'].clicked.connect(lambda: apply(1))
     bt['Turn back'].clicked.connect(lambda: (set_angle(-ang.value()), preview()) if live.isChecked() else apply(-1))
     bt['Reset'].clicked.connect(reset)
@@ -1093,6 +1159,43 @@ def move_vector(name, dist, view_dir=None, view_up=None, view_right=None, picked
         raise RuntimeError('unknown direction %s' % name)
     v.normalize()
     return v * float(dist)
+
+
+def _do_face_me(g):
+    import FreeCADGui as Gui
+    grp = _current_section() or g
+    ps = pieces(grp)
+    sel = [o for o in Gui.Selection.getSelection() if o in ps] or ps
+    grp.Document.openTransaction('Cut face to me')
+    done = face_to_me(grp, sel, _view_axes()[0])
+    grp.Document.commitTransaction()
+    if len(done) > 1:
+        spread_side(grp, done, _view_axes()[2])
+    try:
+        Gui.ActiveDocument.ActiveView.fitAll()
+    except Exception:
+        pass
+
+
+def spread_side(grp, objs, right):
+    """Put turned pieces side by side across the screen so both cut faces show."""
+    right = App.Vector(right)
+    right.normalize()
+    w = max(o.Shape.BoundBox.DiagonalLength for o in objs) * 1.2
+    mid = (len(objs) - 1) / 2.0
+    allc = App.Vector()
+    for x in objs:
+        allc = allc + x.Shape.BoundBox.Center
+    allc = allc * (1.0 / len(objs))
+    for i, o in enumerate(objs):
+        c = o.Shape.BoundBox.Center
+        tgt = allc + right * (w * (i - mid))
+        move = tgt - c
+        move = right * move.dot(right)
+        pl = App.Placement(o.Placement)
+        pl.Base = pl.Base + move
+        o.Placement = pl
+    grp.Document.recompute()
 
 
 def _do_move_exact(g):
@@ -1339,6 +1442,7 @@ def snap_bar():
     tb.addSeparator()
     for txt, tip, fn in (('Edit Lines', 'Open the lines of this cut again (add / insert corners), Finish re-cuts', _do_edit),
                          ('Move Piece', 'Click a piece, then this: drag it anywhere', _do_move),
+                         ('Cut Face to Me', 'One click: turn the piece(s) so the cut face looks straight at you (click one piece first, or all turn)', _do_face_me),
                          ('Rotate Pieces', 'Turn pieces about any axis by any degree (screen, X, Y, Z or your own)', _do_rotate),
                          ('Move Exact', 'Move pieces an exact distance along X, Y, Z, the screen or a picked edge', _do_move_exact),
                          ('Spread', 'Move the pieces apart to see inside', _do_spread),

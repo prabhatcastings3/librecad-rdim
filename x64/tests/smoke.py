@@ -332,6 +332,42 @@ except Exception as e:
     traceback.print_exc()
     check('rotate pieces r12', False, e)
 
+# r15: Cut Face to Me (piece turns so its cut face looks at the viewer; section face follows)
+try:
+    import LineSection3D as LS
+    import SectionFace as SF
+    d9 = App.newDocument('faceme')
+    b9 = d9.addObject('Part::Box', 'B9')
+    b9.Length, b9.Width, b9.Height = 100, 50, 40
+    d9.recompute()
+    view = V(0, 1, 0)   # looking along +Y, cut is the plane x = 50
+    g9 = LS.make(b9, [V(50, 0, -10), V(50, 0, 100)], view)
+    ps9 = LS.pieces(g9)
+    fc9 = SF.make_face(g9)
+    done = LS.face_to_me(g9, ps9, view)
+    check('r15 both pieces turned', len(done) == 2, len(done))
+    ok = True
+    for o in ps9:
+        n = LS.cut_normal(g9, o)
+        ok = ok and n is not None and (n - V(0, -1, 0)).Length < 1e-6
+    check('r15 cut faces look at viewer', ok, [LS.cut_normal(g9, o) for o in ps9])
+    check('r15 volume kept', abs(sum(o.Shape.Volume for o in ps9) - 200000) < 1e-3)
+    check('r15 section face follows piece', fc9.Placement.isSame(ps9[0].Placement, 1e-9) if hasattr(fc9.Placement, 'isSame')
+          else (fc9.Placement.Base - ps9[0].Placement.Base).Length < 1e-9, (fc9.Placement, ps9[0].Placement))
+    fb = fc9.Shape.BoundBox
+    check('r15 section face flat to screen', fb.YLength < 1e-6, fb)
+    LS.spread_side(g9, ps9, V(1, 0, 0))
+    a, b = [o.Shape.BoundBox for o in ps9]
+    check('r15 side by side, no overlap', not a.intersect(b), (a, b))
+    check('r15 vertical axis name', (LS.axis_vector('Screen vertical (turn left-right)', view_up=V(0, 0, 1)) - V(0, 0, 1)).Length < 1e-9
+          and (LS.axis_vector('Screen horizontal (tip toward you)', view_right=V(1, 0, 0)) - V(1, 0, 0)).Length < 1e-9)
+    LS.reset_pieces(g9)
+    d9.recompute()
+    check('r15 reset puts face back', fc9.Placement.isIdentity())
+except Exception as e:
+    traceback.print_exc()
+    check('cut face to me r15', False, e)
+
 # r13: toolbars shrink to fit one line
 try:
     check('r13 fit picks first that fits', LC.pick_level([1400, 1200, 1000, 900], 1100) == 2)

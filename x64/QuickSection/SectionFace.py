@@ -240,12 +240,23 @@ class _FaceSrc:
             fp.Shape = Part.Compound(edges + h2)
         else:
             fp.Shape = Part.Compound(f3 + h3)
+            pc = getattr(fp, 'FollowPiece', None)
+            if pc is not None:   # the face turns and moves with this piece
+                fp.Placement = App.Placement(pc.Placement)
 
     def dumps(self):
         return None
 
     def loads(self, state):
         return None
+
+
+def follow(f, piece):
+    """Make the 3D section face move and turn with a piece (Cut Face to Me)."""
+    if not hasattr(f, 'FollowPiece'):
+        f.addProperty('App::PropertyLink', 'FollowPiece', 'Lite', 'the face moves and turns with this piece')
+    f.FollowPiece = piece
+    f.touch()
 
 
 def face_of(grp, flat=False):
