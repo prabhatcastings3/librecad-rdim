@@ -16,6 +16,19 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r14 (7 Dec 2026)  - add-on update (or press Check for Update at the bottom right)
+- Section Face (3D Section bar): shows / hides the cut surface with hatch lines in the 3D model, only where there is material.
+  Linked: it follows the part and Edit Lines. Pieces go see-through while it shows
+- Hatch: by material - Cast iron (ANSI31), Steel (ANSI32), Bronze / Brass (ANSI33), Aluminium (cross hatch);
+  spacing automatic from part size or your own; angle 45 / 135 or any
+- Face to Drawing: SECTION A-A with hatch on the A3 Prabhat Castings page, scale chosen to fit. Stepped cut lines are
+  unfolded into one flat view (ISO 128). Export Page = PDF, DXF, SVG or Print
+- Rotate Pieces: pick an edge / circle / face as the axis or a point to turn about; live slider preview, Apply keeps it
+- Move Exact: move pieces a typed distance along X, Y, Z, the screen or a picked edge
+- Typed cut lines: in the Type box on the Section bar, 40<90 (length<angle), @20,10 (right, up) or 40 (toward the mouse)
+- Right-click any Lite toolbar: size Auto / Large / Medium / Small / Icons only
+- Check for Update button at the bottom right: downloads and installs the newest add-on, then restart FreeCAD
+
 1.1.4-r13 (7 Dec 2026)  - add-on update
 - Toolbars fit in one line: icons and text get smaller step by step to fit the window width (also when you resize).
   If still too wide, the Lite bars show icons only (names in the tooltip)

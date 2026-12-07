@@ -4,6 +4,7 @@
 # Right-click ends a line; the next can start anywhere. Finish checks they make one joined path. The chain becomes a
 # cutting wall square to the screen. The part is split into pieces you can move and rotate (any axis, any degree).
 # Undo Section brings the full part back. Keep Pieces / Pieces to New File keep them fixed.
+import math
 import FreeCAD as App
 import Part
 import LiteCommon as LC
@@ -63,7 +64,7 @@ def _base_of(obj):
     return obj
 
 
-def make(obj, pts, d, name=None):
+def make(obj, pts, d, name=None, up=None):
     """Split obj with the wall. Returns the section group (holds wall, split, pieces)."""
     import BOPTools.SplitFeatures as SF
     doc = obj.Document
@@ -81,6 +82,8 @@ def make(obj, pts, d, name=None):
     grp.LiteDir = App.Vector(d)
     grp.addProperty('App::PropertyVectorList', 'LitePts', 'Lite', 'drawn points')
     grp.LitePts = [App.Vector(q) for q in pts]
+    grp.addProperty('App::PropertyVector', 'LiteUp', 'Lite', 'screen up when drawn')
+    grp.LiteUp = App.Vector(up) if up is not None else App.Vector()
     wall = doc.addObject('Part::Feature', name + '_Wall')
     wall.Shape = wall_shape(pts, d, L)
     sl = SF.makeSlice(name + '_Split')
@@ -232,6 +235,87 @@ def rotate_pieces(grp, objs, axis, deg, about='piece'):
     return objs
 
 
+def move_pieces(grp, objs, vec):
+    """Move pieces by an exact vector (mm)."""
+    objs = list(objs) if objs else pieces(grp)
+    for o in objs:
+        pl = App.Placement(o.Placement)
+        pl.Base = pl.Base + App.Vector(vec)
+        o.Placement = pl
+    grp.Document.recompute()
+    return objs
+
+
+def rotate_from(objs, bases, axis, deg, centres):
+    """Preview turn: each piece = its start placement turned by deg about its centre."""
+    for o, b, c in zip(objs, bases, centres):
+        o.Placement = App.Placement(App.Vector(), App.Rotation(App.Vector(axis), float(deg)), c).multiply(b)
+
+
+def turn_centres(objs, about='piece'):
+    if isinstance(about, App.Vector):
+        return [App.Vector(about)] * len(objs)
+    if about == 'all' and objs:
+        bb = objs[0].Shape.BoundBox
+        for o in objs[1:]:
+            bb.add(o.Shape.BoundBox)
+        return [bb.Center] * len(objs)
+    return [o.Shape.BoundBox.Center for o in objs]
+
+
+def pick_axis(sub):
+    """From a picked edge / circle / face / point: (axis or None, point)."""
+    if sub is None:
+        raise RuntimeError('nothing picked.')
+    if sub.ShapeType == 'Vertex':
+        return None, App.Vector(sub.Point)
+    if sub.ShapeType == 'Edge':
+        c = sub.Curve
+        if hasattr(c, 'Axis') and hasattr(c, 'Center') and hasattr(c, 'Radius'):
+            a = App.Vector(c.Axis)
+            a.normalize()
+            return a, App.Vector(c.Center)
+        a, b = sub.Vertexes[0].Point, sub.Vertexes[-1].Point
+        if (b - a).Length < 1e-9:
+            raise RuntimeError('pick a straight edge, a circle or a point.')
+        v = b - a
+        v.normalize()
+        return v, App.Vector(a)
+    if sub.ShapeType == 'Face':
+        try:
+            u0, u1, v0, v1 = sub.ParameterRange
+            n = sub.normalAt((u0 + u1) / 2, (v0 + v1) / 2)
+            return App.Vector(n), sub.CenterOfMass
+        except Exception:
+            pass
+    raise RuntimeError('pick a straight edge, a circle, a flat face or a point.')
+
+
+def typed_point(text, last, right, up, toward=None):
+    """Next point from typed text, LibreCAD style (mm on the screen plane):
+    '40<90' = 40 long at 90 deg (0 = right, 90 = up), '@20,10' or '20,10' = 20 right and 10 up,
+    '40' = 40 long toward the mouse."""
+    t = (text or '').strip().replace(' ', '')
+    if not t:
+        raise RuntimeError('type a length like 40<90 or @20,10')
+    if last is None:
+        raise RuntimeError('click the first point, then type the next ones.')
+    right, up = App.Vector(right), App.Vector(up)
+    if '<' in t:
+        a, b = t.lstrip('@').split('<', 1)
+        L, ang = float(a), math.radians(float(b))
+        return last + right * (L * math.cos(ang)) + up * (L * math.sin(ang))
+    if ',' in t:
+        a, b = t.lstrip('@').split(',', 1)
+        return last + right * float(a) + up * float(b)
+    L = float(t.lstrip('@'))
+    if toward is None or (App.Vector(toward) - last).Length < 1e-9:
+        return last + right * L
+    v = App.Vector(toward) - last
+    v.normalize()
+    return last + v * L
+
+
 def reset_pieces(grp, objs=None):
     """Put pieces back where they were cut (no move, no turn)."""
     objs = list(objs) if objs else pieces(grp)
@@ -246,6 +330,10 @@ def undo(grp):
     doc = grp.Document
     base = grp.LiteBase
     names = [o.Name for o in grp.Group]
+    for o in doc.Objects:  # flat face for the drawing: removed only when no drawing uses it
+        if getattr(o, 'Section', None) is grp and getattr(o, 'Flat', False):
+            if not [x for x in o.InList if x.isDerivedFrom('TechDraw::DrawView')]:
+                names.append(o.Name)
     names.reverse()
     for n in names:
         if doc.getObject(n):
@@ -751,10 +839,43 @@ def _view_axes():
         return App.Vector(0, 0, -1), App.Vector(0, 1, 0), App.Vector(1, 0, 0)
 
 
-def _do_rotate(g):
-    """Rotate Pieces panel: any axis, any degree, stays open so you can turn again."""
-    from PySide import QtGui
+def _who_targets(g, who):
     import FreeCADGui as Gui
+    grp = _current_section() or g
+    if grp is None or grp.Document is None:
+        raise RuntimeError('the 3D Section is gone.')
+    ps = pieces(grp)
+    if who.currentIndex() == 1:
+        return grp, ps
+    sel = [o for o in Gui.Selection.getSelection() if o in ps]
+    if not sel:
+        raise RuntimeError('click one or more pieces first (Ctrl+click for more), or choose "All pieces".')
+    return grp, sel
+
+
+def _picked():
+    """First picked sub-element (edge, circle, face or point) in the 3D view."""
+    import FreeCADGui as Gui
+    for sx in Gui.Selection.getSelectionEx('', 0):
+        for sub, nm in zip(sx.SubObjects, sx.SubElementNames):
+            if sub is not None and not sub.isNull():
+                return sub
+    raise RuntimeError('click an edge, a circle, a flat face or a corner point of the model first, then Pick.')
+
+
+def _row(*ws):
+    from PySide import QtGui
+    w = QtGui.QWidget()
+    h = QtGui.QHBoxLayout(w)
+    h.setContentsMargins(0, 0, 0, 0)
+    for x in ws:
+        h.addWidget(x)
+    return w
+
+
+def _do_rotate(g):
+    """Rotate Pieces: any axis (screen, X, Y, Z, own, picked edge), any degree, live preview."""
+    from PySide import QtGui, QtCore
     old = _bar.get('rot')
     if old is not None:
         try:
@@ -770,11 +891,8 @@ def _do_rotate(g):
     who.addItems(['Selected pieces', 'All pieces'])
     lay.addRow('Turn:', who)
     ax = QtGui.QComboBox()
-    ax.addItems(list(ROT_AXES))
+    ax.addItems(list(ROT_AXES) + ['Picked edge'])
     lay.addRow('Axis:', ax)
-    cw = QtGui.QWidget()
-    ch = QtGui.QHBoxLayout(cw)
-    ch.setContentsMargins(0, 0, 0, 0)
     cus = []
     for t, val in (('X', 0.0), ('Y', 0.0), ('Z', 1.0)):
         b = QtGui.QDoubleSpinBox()
@@ -782,80 +900,374 @@ def _do_rotate(g):
         b.setDecimals(3)
         b.setValue(val)
         b.setPrefix(t + ' ')
-        ch.addWidget(b)
         cus.append(b)
+    cw = _row(*cus)
     cw.setEnabled(False)
     lay.addRow('Custom axis:', cw)
-    ax.currentIndexChanged.connect(lambda i: cw.setEnabled(ROT_AXES[i] == 'Custom'))
+    ab = QtGui.QComboBox()
+    ab.addItems(['Each piece about its own centre', 'All together about their common centre', 'About the picked point'])
+    lay.addRow('Turn about:', ab)
+    pick = QtGui.QPushButton('Pick from selection')
+    pick.setToolTip('Click an edge (axis), a circle (its centre line), a flat face (square to it) or a point '
+                    '(turn about it) in the 3D view, then press this')
+    plab = QtGui.QLabel('nothing picked')
+    lay.addRow(_row(pick, plab))
     ang = QtGui.QDoubleSpinBox()
     ang.setRange(-36000, 36000)
     ang.setDecimals(3)
-    ang.setValue(90.0)
     ang.setSuffix(' deg')
     ang.setToolTip('Any degree. Minus turns the other way.')
-    lay.addRow('Angle:', ang)
-    pw = QtGui.QWidget()
-    ph = QtGui.QHBoxLayout(pw)
-    ph.setContentsMargins(0, 0, 0, 0)
+    sld = QtGui.QSlider(QtCore.Qt.Horizontal)
+    sld.setRange(-180, 180)
+    sld.setToolTip('Drag to turn and watch (live)')
+    lay.addRow('Angle:', _row(ang, sld))
+    qb = []
     for v in (5, 15, 30, 45, 90, 180):
         b = QtGui.QPushButton(str(v))
         b.setMaximumWidth(40)
         b.clicked.connect(lambda checked=False, v=v: ang.setValue(v))
-        ph.addWidget(b)
-    lay.addRow('Quick:', pw)
-    ab = QtGui.QComboBox()
-    ab.addItems(['Each piece about its own centre', 'All together about their common centre'])
-    lay.addRow('Turn about:', ab)
-    bw = QtGui.QWidget()
-    bh = QtGui.QHBoxLayout(bw)
-    bh.setContentsMargins(0, 0, 0, 0)
+        qb.append(b)
+    lay.addRow('Quick:', _row(*qb))
+    live = QtGui.QCheckBox('Live preview (pieces turn while you change the angle; Apply keeps it)')
+    live.setChecked(True)
+    lay.addRow(live)
     bt = {}
-    for t in ('Turn', 'Turn back', 'Reset', 'Close'):
+    for t in ('Apply', 'Turn back', 'Reset', 'Close'):
         bt[t] = QtGui.QPushButton(t)
-        bh.addWidget(bt[t])
-    lay.addRow(bw)
-    bt['Turn'].setToolTip('Turn by the angle (click again to keep turning)')
-    bt['Turn back'].setToolTip('Turn the other way by the angle')
+    lay.addRow(_row(*bt.values()))
+    bt['Apply'].setToolTip('Keep the turn (Ctrl+Z undoes it)')
+    bt['Turn back'].setToolTip('Same angle the other way')
     bt['Reset'].setToolTip('Put the pieces back where they were cut (no move, no turn)')
+    st = dict(objs=None, bases=None, cen=None, grp=None, axis=None, point=None, busy=False)
 
-    def targets():
-        grp = _current_section() or g
-        if grp is None or grp.Document is None:
-            raise RuntimeError('the 3D Section is gone.')
-        ps = pieces(grp)
-        if who.currentIndex() == 1:
-            return grp, ps
-        sel = [o for o in Gui.Selection.getSelection() if o in ps]
-        if not sel:
-            raise RuntimeError('click one or more pieces first (Ctrl+click for more), or choose "All pieces".')
-        return grp, sel
+    def cur_axis():
+        if ax.currentText() == 'Picked edge':
+            if st['axis'] is None:
+                raise RuntimeError('pick an edge first (click it in the 3D view, then Pick from selection).')
+            return st['axis']
+        d, up, right = _view_axes()
+        return axis_vector(ax.currentText(), d, up, right, [b.value() for b in cus])
 
-    def turn(sign):
+    def about():
+        i = ab.currentIndex()
+        if i == 2:
+            if st['point'] is None:
+                raise RuntimeError('pick a point (or edge) first, then Pick from selection.')
+            return st['point']
+        return 'piece' if i == 0 else 'all'
+
+    def restore():
+        if st['objs']:
+            for o, b in zip(st['objs'], st['bases']):
+                try:
+                    o.Placement = b
+                except Exception:
+                    pass
+            try:
+                st['grp'].Document.recompute()
+            except Exception:
+                pass
+        st.update(objs=None, bases=None, cen=None, grp=None)
+
+    def capture():
+        grp, objs = _who_targets(g, who)
+        st.update(grp=grp, objs=objs, bases=[App.Placement(o.Placement) for o in objs],
+                  cen=turn_centres(objs, about()))
+
+    def preview():
+        if st['busy'] or not live.isChecked():
+            return
         try:
-            grp, objs = targets()
-            d, up, right = _view_axes()
-            axis = axis_vector(ax.currentText(), d, up, right, [b.value() for b in cus])
+            if st['objs'] is None:
+                capture()
+            rotate_from(st['objs'], st['bases'], cur_axis(), ang.value(), st['cen'])
+            st['grp'].Document.recompute()
+        except Exception as e:
+            restore()
+            LC.info('Rotate Pieces', str(e))
+
+    def set_angle(v):
+        st['busy'] = True
+        ang.setValue(v)
+        sld.setValue(int(max(-180, min(180, round(v)))))
+        st['busy'] = False
+
+    def on_ang(v):
+        if not st['busy']:
+            st['busy'] = True
+            sld.setValue(int(max(-180, min(180, round(v)))))
+            st['busy'] = False
+        preview()
+
+    def on_sld(v):
+        if not st['busy']:
+            st['busy'] = True
+            ang.setValue(float(v))
+            st['busy'] = False
+            preview()
+
+    def changed(*a):
+        cw.setEnabled(ax.currentText() == 'Custom')
+        if st['objs'] is not None:
+            restore()
+            preview()
+
+    def apply(sign=1):
+        try:
+            deg = sign * ang.value()
+            restore()
+            if abs(deg) < 1e-12:
+                return
+            grp, objs = _who_targets(g, who)
             grp.Document.openTransaction('Rotate pieces')
-            rotate_pieces(grp, objs, axis, sign * ang.value(), 'piece' if ab.currentIndex() == 0 else 'all')
+            rotate_pieces(grp, objs, cur_axis(), deg, about())
             grp.Document.commitTransaction()
+            if live.isChecked():
+                set_angle(0.0)
+        except Exception as e:
+            LC.info('Rotate Pieces', str(e))
+
+    def do_pick():
+        try:
+            a, p = pick_axis(_picked())
+            st['point'] = p
+            if a is not None:
+                st['axis'] = a
+                ax.setCurrentIndex(ax.count() - 1)
+                plab.setText('axis (%.2f, %.2f, %.2f) through (%.1f, %.1f, %.1f)' % (a.x, a.y, a.z, p.x, p.y, p.z))
+            else:
+                plab.setText('point (%.1f, %.1f, %.1f)' % (p.x, p.y, p.z))
+            ab.setCurrentIndex(2)
         except Exception as e:
             LC.info('Rotate Pieces', str(e))
 
     def reset():
         try:
-            grp, objs = targets()
+            restore()
+            grp, objs = _who_targets(g, who)
             grp.Document.openTransaction('Reset pieces')
             reset_pieces(grp, objs)
             grp.Document.commitTransaction()
+            set_angle(0.0)
         except Exception as e:
             LC.info('Rotate Pieces', str(e))
-    bt['Turn'].clicked.connect(lambda: turn(1))
-    bt['Turn back'].clicked.connect(lambda: turn(-1))
+
+    def close_ev(ev):
+        restore()
+        _bar['rot'] = None
+        ev.accept()
+    ang.valueChanged.connect(on_ang)
+    sld.valueChanged.connect(on_sld)
+    for w in (ax, ab, who):
+        w.currentIndexChanged.connect(changed)
+    live.toggled.connect(lambda on: (not on) and restore())
+    pick.clicked.connect(do_pick)
+    bt['Apply'].clicked.connect(lambda: apply(1))
+    bt['Turn back'].clicked.connect(lambda: (set_angle(-ang.value()), preview()) if live.isChecked() else apply(-1))
     bt['Reset'].clicked.connect(reset)
     bt['Close'].clicked.connect(dlg.close)
-    bt['Turn'].setDefault(True)
+    dlg.closeEvent = close_ev
+    set_angle(0.0)
     _bar['rot'] = dlg
     dlg.show()
+
+
+MOVE_DIRS = ('X', 'Y', 'Z', 'Screen right', 'Screen up', 'Toward you', 'Picked edge')
+
+
+def move_vector(name, dist, view_dir=None, view_up=None, view_right=None, picked=None):
+    n = name.lower()
+    if n in ('x', 'y', 'z'):
+        v = App.Vector(*[1.0 if n == a else 0.0 for a in 'xyz'])
+    elif 'right' in n:
+        v = App.Vector(view_right or App.Vector(1, 0, 0))
+    elif 'up' in n:
+        v = App.Vector(view_up or App.Vector(0, 1, 0))
+    elif 'toward' in n:
+        v = App.Vector(view_dir or App.Vector(0, 0, -1)) * -1
+    elif 'picked' in n:
+        if picked is None:
+            raise RuntimeError('pick an edge first (click it, then Pick from selection).')
+        v = App.Vector(picked)
+    else:
+        raise RuntimeError('unknown direction %s' % name)
+    v.normalize()
+    return v * float(dist)
+
+
+def _do_move_exact(g):
+    """Move pieces an exact distance along X, Y, Z, the screen or a picked edge."""
+    from PySide import QtGui
+    old = _bar.get('mov')
+    if old is not None:
+        try:
+            old.show()
+            old.raise_()
+            return
+        except Exception:
+            pass
+    dlg = QtGui.QDialog(_mw())
+    dlg.setWindowTitle('Move Exact - Lite')
+    lay = QtGui.QFormLayout(dlg)
+    who = QtGui.QComboBox()
+    who.addItems(['Selected pieces', 'All pieces'])
+    lay.addRow('Move:', who)
+    dr = QtGui.QComboBox()
+    dr.addItems(list(MOVE_DIRS))
+    lay.addRow('Direction:', dr)
+    pick = QtGui.QPushButton('Pick edge from selection')
+    plab = QtGui.QLabel('')
+    lay.addRow(_row(pick, plab))
+    dist = QtGui.QDoubleSpinBox()
+    dist.setRange(-1e6, 1e6)
+    dist.setDecimals(3)
+    dist.setValue(10.0)
+    dist.setSuffix(' mm')
+    lay.addRow('Distance:', dist)
+    bt = {}
+    for t in ('Move', 'Move back', 'Close'):
+        bt[t] = QtGui.QPushButton(t)
+    lay.addRow(_row(*bt.values()))
+    st = {'v': None}
+
+    def go(sign):
+        try:
+            grp, objs = _who_targets(g, who)
+            d, up, right = _view_axes()
+            v = move_vector(dr.currentText(), sign * dist.value(), d, up, right, st['v'])
+            grp.Document.openTransaction('Move pieces')
+            move_pieces(grp, objs, v)
+            grp.Document.commitTransaction()
+        except Exception as e:
+            LC.info('Move Exact', str(e))
+
+    def do_pick():
+        try:
+            a, p = pick_axis(_picked())
+            if a is None:
+                raise RuntimeError('pick an edge (a point has no direction).')
+            st['v'] = a
+            dr.setCurrentIndex(len(MOVE_DIRS) - 1)
+            plab.setText('(%.2f, %.2f, %.2f)' % (a.x, a.y, a.z))
+        except Exception as e:
+            LC.info('Move Exact', str(e))
+    pick.clicked.connect(do_pick)
+    bt['Move'].clicked.connect(lambda: go(1))
+    bt['Move back'].clicked.connect(lambda: go(-1))
+    bt['Close'].clicked.connect(dlg.close)
+    _bar['mov'] = dlg
+    dlg.show()
+
+
+def _do_face(g):
+    import SectionFace as SF
+    g.Document.openTransaction('Section face')
+    f, vis = SF.toggle(g)
+    g.Document.commitTransaction()
+    LC.log('section face %s' % ('on' if vis else 'off'))
+    try:
+        _mw().statusBar().showMessage('Section face %s (press Section Face again to %s it)'
+                                      % ('shown' if vis else 'hidden', 'hide' if vis else 'show'), 5000)
+    except Exception:
+        pass
+
+
+def _do_hatch(g):
+    from PySide import QtGui
+    import SectionFace as SF
+    f = SF.face_of(g) or SF.face_of(g, True)
+    dlg = QtGui.QDialog(_mw())
+    dlg.setWindowTitle('Hatch - Lite')
+    lay = QtGui.QFormLayout(dlg)
+    mat = QtGui.QComboBox()
+    mat.addItems(SF.MATERIALS)
+    if f is not None:
+        mat.setCurrentIndex(SF.MATERIALS.index(f.Material) if f.Material in SF.MATERIALS else 0)
+    lay.addRow('Material:', mat)
+    sp = QtGui.QDoubleSpinBox()
+    sp.setRange(0, 100)
+    sp.setDecimals(2)
+    sp.setSuffix(' mm')
+    sp.setSpecialValueText('Automatic (from part size)')
+    sp.setValue(f.Spacing if f is not None else 0.0)
+    lay.addRow('Spacing:', sp)
+    an = QtGui.QDoubleSpinBox()
+    an.setRange(-360, 360)
+    an.setSuffix(' deg')
+    an.setValue(float(f.HatchAngle) if f is not None else 45.0)
+    q = QtGui.QPushButton('Opposite (135)')
+    q.clicked.connect(lambda: an.setValue(135.0 if abs(an.value() - 135.0) > 1e-6 else 45.0))
+    lay.addRow('Angle:', _row(an, q))
+    if f is not None and f.Spacing <= 0:
+        lay.addRow(QtGui.QLabel('Automatic spacing now: %.1f mm' % f.UsedSpacing))
+    bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
+    bb.accepted.connect(dlg.accept)
+    bb.rejected.connect(dlg.reject)
+    lay.addRow(bb)
+    if not dlg.exec_():
+        return
+    g.Document.openTransaction('Hatch')
+    if SF.face_of(g) is None and SF.face_of(g, True) is None:
+        SF.make_face(g, mat.currentText(), sp.value(), an.value())
+        SF.toggle(g, True)
+    else:
+        SF.set_hatch(g, mat.currentText(), sp.value(), an.value())
+    g.Document.commitTransaction()
+
+
+def _do_drawing(g):
+    import SectionFace as SF
+    g.Document.openTransaction('Face to Drawing')
+    v, lab, page = SF.to_drawing(g)
+    g.Document.commitTransaction()
+    try:
+        page.ViewObject.show()
+    except Exception:
+        pass
+    LC.info('Face to Drawing', 'SECTION %s-%s is on the page "%s" (scale %s), with its hatch.\n'
+            'Drag it where you like. Export Page = PDF / DXF / SVG, or Print.' % (v.LiteLetter, v.LiteLetter, page.Label, v.Scale))
+
+
+def _do_export(g):
+    from PySide import QtGui
+    import os
+    import FreeCADGui as Gui
+    import SectionFace as SF
+    doc = g.Document if g is not None else App.ActiveDocument
+    pages = [o for o in doc.Objects if o.TypeId == 'TechDraw::DrawPage']
+    if not pages:
+        LC.info('Export Page', 'No drawing page yet. Press Face to Drawing first.')
+        return
+    page = SF.get_page(doc)
+    box = QtGui.QMessageBox(_mw())
+    box.setWindowTitle('Export Page - Lite')
+    box.setText('Page "%s": save as PDF, DXF or SVG, or print it.' % page.Label)
+    bs = {}
+    for t in ('PDF', 'DXF', 'SVG', 'Print'):
+        bs[box.addButton(t, QtGui.QMessageBox.AcceptRole)] = t
+    box.addButton(QtGui.QMessageBox.Cancel)
+    box.exec_()
+    kind = bs.get(box.clickedButton())
+    if not kind:
+        return
+    if kind == 'Print':
+        try:
+            page.ViewObject.show()
+            Gui.updateGui()
+        except Exception:
+            pass
+        Gui.runCommand('Std_Print')
+        return
+    ext = '.' + kind.lower()
+    start = os.path.join(os.path.dirname(doc.FileName) if doc.FileName else os.path.expanduser('~'),
+                         (doc.Label or 'Drawing') + '_' + page.Label + ext)
+    path, _f = QtGui.QFileDialog.getSaveFileName(_mw(), 'Export page as ' + kind, start, '%s (*%s)' % (kind, ext))
+    if not path:
+        return
+    if not path.lower().endswith(ext):
+        path += ext
+    SF.export_page(page, path)
+    LC.info('Export Page', 'Saved:\n%s' % path)
 
 
 def snap_bar():
@@ -901,6 +1313,21 @@ def snap_bar():
     ins.setCheckable(True)
     ins.setToolTip('Click a drawn line to add a corner on it, then click where that corner goes')
     acts['Insert'] = ins
+    tb.addWidget(QtGui.QLabel(' Type: '))
+    typ = QtGui.QLineEdit()
+    typ.setPlaceholderText('40<90  or  @20,10')
+    typ.setToolTip('Next point by typing, then Enter (mm on the screen plane):\n'
+                   '40<90 = 40 long at 90 deg (0 = right, 90 = up)\n@20,10 = 20 right, 10 up\n40 = 40 toward the mouse')
+    typ.setMaximumWidth(120)
+
+    def typed():
+        if _active[0] is not None:
+            if _active[0].typed(typ.text()):
+                typ.clear()
+        else:
+            LC.info('3D Section', 'Start 3D Section (or Edit Lines) first, click the first point, then type.')
+    typ.returnPressed.connect(typed)
+    tb.addWidget(typ)
     for txt, tip, key in (('Next Snap', 'Another snap point near the mouse: other edge, point behind (N or Tab)', 'next_snap'),
                           ('End Line', 'Stop this line; the next click starts a new line anywhere (right-click)', 'end_line'),
                           ('Back', 'Remove the last point; with no line open, reopen the last line (Backspace)', 'back'),
@@ -913,10 +1340,15 @@ def snap_bar():
     for txt, tip, fn in (('Edit Lines', 'Open the lines of this cut again (add / insert corners), Finish re-cuts', _do_edit),
                          ('Move Piece', 'Click a piece, then this: drag it anywhere', _do_move),
                          ('Rotate Pieces', 'Turn pieces about any axis by any degree (screen, X, Y, Z or your own)', _do_rotate),
+                         ('Move Exact', 'Move pieces an exact distance along X, Y, Z, the screen or a picked edge', _do_move_exact),
                          ('Spread', 'Move the pieces apart to see inside', _do_spread),
                          ('Undo Section', 'Remove the cut, show the full part again', _do_undo),
                          ('Keep Pieces', 'Keep the pieces as fixed parts in this file', _do_keep),
-                         ('Pieces to New File', 'Save the pieces in a new FreeCAD file', _do_newfile)):
+                         ('Pieces to New File', 'Save the pieces in a new FreeCAD file', _do_newfile),
+                         ('Section Face', 'Show / hide the cut surface with hatch lines in the 3D model (toggle)', _do_face),
+                         ('Hatch', 'Hatch by material (cast iron, steel, bronze, aluminium), spacing and angle', _do_hatch),
+                         ('Face to Drawing', 'Put the section face with hatch on the drawing page (stepped cuts unfolded)', _do_drawing),
+                         ('Export Page', 'Drawing page to PDF, DXF or SVG, or print it', _do_export)):
         a = tb.addAction(txt)
         a.setToolTip(tip)
         a.triggered.connect(_sec_action(fn))
@@ -1267,6 +1699,20 @@ class Drawer:
                 '%s\n\nThe red cross shows where.\nBackspace removes the last point (when no line is open it reopens '
                 'the last line). Insert lets you add / move a corner. Esc cancels.' % e)
 
+    def typed(self, text):
+        """Add the next point from typed text (length<angle or @dx,dy)."""
+        try:
+            last = self.pts[-1] if self.pts else None
+            q = typed_point(text, last, self.u, self.v, self.cur)
+            self.pts.append(self._flat(q))
+            self.err = None
+            self._refresh()
+            self._msg('point typed. Type the next one, click, right-click = end line, Enter = cut.')
+            return True
+        except Exception as e:
+            LC.info('3D Section - typed point', str(e))
+            return False
+
     def end_line(self):
         """Right-click: stop this line. The next click starts a new line anywhere."""
         if _active[0] is not self or self.ins is not None:
@@ -1340,9 +1786,13 @@ class Drawer:
         try:
             self.doc.openTransaction('3D Section by lines')
             try:
+                keepf = None
                 if self.replace is not None and self.doc.getObject(self.replace.Name):
+                    keepf = _face_state(self.replace)
                     undo(self.replace)
-                g = make(self.obj, pts, self.d)
+                g = make(self.obj, pts, self.d, up=self.v)
+                if keepf:
+                    _face_restore(g, keepf)
             finally:
                 self.doc.commitTransaction()
             try:
@@ -1353,9 +1803,38 @@ class Drawer:
                 Gui.SendMsgToActiveView('ViewFit')
             except Exception:
                 pass
-            LC.info('3D Section', 'Done. On the Section bar: Move Piece, Rotate Pieces, Spread, Undo Section, Keep Pieces, Pieces to New File.')
+            LC.info('3D Section', 'Done. On the Section bar: Move Piece, Rotate Pieces, Move Exact, Section Face, Hatch, Face to Drawing, Spread, Undo Section, Keep Pieces, Pieces to New File.')
         except Exception as e:
             LC.fail('3D Section', e)
+
+
+def _face_state(grp):
+    try:
+        import SectionFace as SF
+        f, fl = SF.face_of(grp), SF.face_of(grp, True)
+        if f is None and fl is None:
+            return None
+        src = f or fl
+        vis = bool(f.ViewObject.Visibility) if (f is not None and App.GuiUp) else True
+        return dict(material=src.Material, spacing=src.Spacing, angle=float(src.HatchAngle),
+                    face=f is not None, vis=vis, flat=fl)
+    except Exception as e:
+        LC.log('face state: %s' % e)
+        return None
+
+
+def _face_restore(g, st):
+    import SectionFace as SF
+    if st.get('face'):
+        SF.make_face(g, st['material'], st['spacing'], st['angle'])
+        if App.GuiUp:
+            SF.toggle(g, st.get('vis', True))
+    fl = st.get('flat')
+    if fl is not None and g.Document.getObject(fl.Name):
+        fl.Section = g
+        fl.Base = g.LiteBase
+        fl.touch()
+        g.Document.recompute()
 
 
 def start(obj):

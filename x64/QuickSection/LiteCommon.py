@@ -8,7 +8,7 @@ import time
 import traceback
 import FreeCAD as App
 
-LITE_VERSION = "1.1.4-r13"
+LITE_VERSION = "1.1.4-r14"
 
 
 def num(q, default=0.0):
@@ -259,11 +259,59 @@ def _apply_level(tb, lvl):
     return tb.sizeHint().width()
 
 
+SIZES = ('Auto', 'Large', 'Medium', 'Small', 'Icons only')
+_SIZE_LEVEL = {'Large': (0, 0), 'Medium': (2, 2), 'Small': (4, 4), 'Icons only': (6, 5)}  # (icon bars, text bars)
+
+
+def _prefs():
+    return App.ParamGet('User parameter:BaseApp/Preferences/Mod/Lite')
+
+
+def toolbar_size():
+    v = _prefs().GetString('ToolbarSize', 'Auto')
+    return v if v in SIZES else 'Auto'
+
+
+def set_toolbar_size(v):
+    _prefs().SetString('ToolbarSize', v if v in SIZES else 'Auto')
+
+
+def size_level(mode, textonly):
+    """Fixed level for a chosen size, or None for Auto."""
+    if mode not in _SIZE_LEVEL:
+        return None
+    i, t = _SIZE_LEVEL[mode]
+    return t if textonly else i
+
+
+def _size_menu(tb):
+    """Right-click a Lite bar: Auto / Large / Medium / Small / Icons only."""
+    from PySide import QtGui, QtCore
+    if tb.property('liteSizeMenu'):
+        return
+    tb.setProperty('liteSizeMenu', True)
+    tb.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+
+    def show(pos):
+        m = QtGui.QMenu(tb)
+        m.addSection('Toolbar size') if hasattr(m, 'addSection') else None
+        cur = toolbar_size()
+        for v in SIZES:
+            a = m.addAction(v + ('  (fits the window)' if v == 'Auto' else ''))
+            a.setCheckable(True)
+            a.setChecked(v == cur)
+            a.triggered.connect(lambda checked=False, v=v: (set_toolbar_size(v), fit_all_toolbars()))
+        m.exec_(tb.mapToGlobal(pos))
+    tb.customContextMenuRequested.connect(show)
+
+
 def fit_toolbar(tb, avail=None):
-    """Make the bar's icons / text smaller, step by step, until the whole bar fits in one line."""
+    """Make the bar's icons / text smaller, step by step, until the whole bar fits in one line
+    (or the size chosen with right-click on the bar)."""
     try:
         if tb is None or not tb.isVisible():
             return None
+        _size_menu(tb)
         if avail is None:
             p = tb.parentWidget()
             avail = (p.width() if p is not None else 1200) - 16
@@ -273,6 +321,11 @@ def fit_toolbar(tb, avail=None):
             textonly = tb.toolButtonStyle() == QtCore.Qt.ToolButtonTextOnly
             tb.setProperty('liteTextOnly', bool(textonly))
         levels = TEXT_LEVELS if textonly else ICON_LEVELS
+        fixed = size_level(toolbar_size(), textonly)
+        if fixed is not None:
+            fixed = min(fixed, len(levels) - 1)
+            _apply_level(tb, levels[fixed])
+            return fixed
         for i, lvl in enumerate(levels):
             if _apply_level(tb, lvl) <= avail:
                 return i
@@ -318,3 +371,90 @@ def install_toolbar_fit(win=None):
         win.installEventFilter(f)
         _fit.update(f=f, t=timer)
     _fit['t'].start(200)
+
+
+# ---------------------------------------------------------------- Check for Update
+UPDATE_BASE = 'https://github.com/prabhatcastings3/librecad-rdim/releases/download/lite-x64-1.1.4/'
+
+
+def version_key(v):
+    """'1.1.4-r14' -> (1, 1, 4, 14)."""
+    import re
+    nums = [int(x) for x in re.findall(r'\d+', str(v))]
+    return tuple(nums)
+
+
+def newer(remote, local):
+    return version_key(remote) > version_key(local)
+
+
+def mods_root():
+    """Folder that holds Mod (the FreeCAD Lite folder)."""
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def install_zip(zpath, root=None):
+    """Copy Mod/... from the add-on zip into root/Mod. Returns the number of files."""
+    import zipfile
+    import shutil
+    root = root or mods_root()
+    n = 0
+    with zipfile.ZipFile(zpath) as z:
+        names = [m for m in z.namelist() if m.replace('\\', '/').startswith('Mod/')]
+        if not names:
+            raise RuntimeError('the download is not a FreeCAD Lite add-on.')
+        mods = set(m.split('/')[1] for m in names if m.count('/') >= 2)
+        for md in mods:
+            pc = os.path.join(root, 'Mod', md, '__pycache__')
+            if os.path.isdir(pc):
+                shutil.rmtree(pc, ignore_errors=True)
+        for m in names:
+            if m.endswith('/') or '__pycache__' in m:
+                continue
+            dst = os.path.join(root, *m.split('/'))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with z.open(m) as src, open(dst, 'wb') as out:
+                shutil.copyfileobj(src, out)
+            n += 1
+    return n
+
+
+def _get(url, timeout=30):
+    import urllib.request
+    req = urllib.request.Request(url, headers={'User-Agent': 'FreeCAD-Lite/' + LITE_VERSION})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def check_update(quiet=False):
+    """Ask GitHub for the newest add-on; install it when you say yes. Restart FreeCAD after."""
+    from PySide import QtGui
+    import tempfile
+    try:
+        remote = _get(UPDATE_BASE + 'lite-version.txt', 20).decode('utf-8', 'ignore').strip()
+    except Exception as e:
+        if not quiet:
+            info('Check for Update', 'Could not reach GitHub (internet?).\n%s' % e)
+        log('update check: %s' % e)
+        return None
+    if not newer(remote, LITE_VERSION):
+        if not quiet:
+            info('Check for Update', 'You have the newest FreeCAD Lite (%s).' % LITE_VERSION)
+        return False
+    r = QtGui.QMessageBox.question(mw(), 'Check for Update',
+                                   'FreeCAD Lite %s is ready (you have %s).\nDownload and install it now? (about 0.2 MB)'
+                                   % (remote, LITE_VERSION))
+    if r != QtGui.QMessageBox.Yes:
+        return False
+    try:
+        data = _get(UPDATE_BASE + 'FreeCAD-Lite-Addon.zip', 120)
+        tmp = os.path.join(tempfile.gettempdir(), 'FreeCAD-Lite-Addon.zip')
+        with open(tmp, 'wb') as f:
+            f.write(data)
+        n = install_zip(tmp)
+        log('update installed: %s -> %s (%d files)' % (LITE_VERSION, remote, n))
+        info('Check for Update', 'FreeCAD Lite %s is installed.\nClose FreeCAD and start it again to use it.' % remote)
+        return True
+    except Exception as e:
+        fail('Check for Update', e)
+        return None

@@ -48,7 +48,10 @@ jobs:
           mkdir -p addon/Mod
           cp -r x64/LiteUI x64/QuickSection addon/Mod/
           cp x64/Install-Lite-Addon.bat x64/FreeCAD-Lite.bat x64/README.txt addon/
+          find addon -name __pycache__ -prune -exec rm -rf {} +
           (cd addon && 7z a -tzip ../FreeCAD-Lite-Addon.zip . > /dev/null)
+          grep -oP 'LITE_VERSION = "\K[^"]+' x64/QuickSection/LiteCommon.py > lite-version.txt
+          cat lite-version.txt
           ls -la FreeCAD-Lite-Addon.zip
       - name: Pack
         run: |
@@ -59,4 +62,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete lite-x64-1.1.4 -y --cleanup-tag || true
-          gh release create lite-x64-1.1.4 FreeCAD-Lite-x64-1.1.4.7z FreeCAD-Lite-Addon.zip --target freecad-lite-x64 --title "FreeCAD Lite x64 (from 1.1.4)" --notes "FreeCAD Lite x64 1.1.4-r11 - Built by A.S.P. Tested on real FreeCAD 1.1.4 before release. New graphite and amber look, trimmed tools, A3 company templates, Quick Section, Cut Line + Complex Section (custom polyline sections from any view). Run FreeCAD-Lite.bat. Already have FreeCAD Lite x64 1.1.4? Download only FreeCAD-Lite-Addon.zip, extract it, double-click Install-Lite-Addon.bat."
+          gh release create lite-x64-1.1.4 FreeCAD-Lite-x64-1.1.4.7z FreeCAD-Lite-Addon.zip lite-version.txt --target freecad-lite-x64 --title "FreeCAD Lite x64 (from 1.1.4)" --notes "FreeCAD Lite x64 $(cat lite-version.txt) - Built by A.S.P. Tested on real FreeCAD 1.1.4 before release. New graphite and amber look, trimmed tools, A3 company templates, Quick Section, Cut Line + Complex Section (custom polyline sections from any view). Run FreeCAD-Lite.bat. Already have FreeCAD Lite x64 1.1.4? Download only FreeCAD-Lite-Addon.zip, extract it, double-click Install-Lite-Addon.bat."

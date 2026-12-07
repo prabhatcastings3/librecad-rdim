@@ -286,6 +286,21 @@ def _version_label(mw):
     lab.setObjectName("LiteVersion")
     lab.setStyleSheet("color:#f5a623; padding:0 8px;")
     sb.addPermanentWidget(lab)
+    try:
+        btn = QtGui.QToolButton()
+        btn.setObjectName("LiteUpdate")
+        btn.setText("Check for Update")
+        btn.setToolTip("Download and install the newest FreeCAD Lite add-on from GitHub")
+        btn.setAutoRaise(True)
+        btn.setStyleSheet("color:#f5a623; padding:0 6px;")
+
+        def _upd():
+            import LiteCommon
+            LiteCommon.check_update()
+        btn.clicked.connect(_upd)
+        sb.addPermanentWidget(btn)
+    except Exception as e:
+        App.Console.PrintLog("LiteUI update button: %s\n" % e)
 
 
 def _self_test():

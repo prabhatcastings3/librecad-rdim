@@ -342,5 +342,127 @@ except Exception as e:
     traceback.print_exc()
     check('toolbar fit r13', False, e)
 
+# r14: Section Face, hatch, drawing, exact move, picked axis, typed points, sizes, update
+try:
+    import math
+    import zipfile
+    import tempfile
+    import LineSection3D as LS
+    import SectionFace as SF
+    print('STEP r14', flush=True)
+    d7 = App.newDocument('face')
+    b7 = d7.addObject('Part::Feature', 'B7')
+    b7.Shape = Part.makeBox(100, 50, 40).cut(Part.makeCylinder(8, 40, V(30, 25, 0)))
+    d7.recompute()
+    Y = V(0, 1, 0)
+    # straight cut through the hole: front view (look along +Y), vertical line at x = 30
+    g7 = LS.make(b7, [V(30, 0, -10), V(30, 0, 60)], Y, up=V(0, 0, 1))
+    f3, h3, f2, h2, sp = SF.build(b7.Shape, list(g7.LitePts), g7.LiteDir, g7.LiteUp)
+    area = sum(f.Area for f in f3)
+    check('r14 face only on material (hole left out)', abs(area - (50 - 16) * 40) < 1e-3, area)
+    check('r14 hatch lines inside', len(h3) > 5 and all(abs(e.Vertexes[0].Point.x - 30) < 1e-6 for e in h3), len(h3))
+    check('r14 auto spacing', abs(sp - SF.auto_spacing(b7.Shape.BoundBox.DiagonalLength)) < 1e-9 and 1 <= sp <= 10, sp)
+    check('r14 flat face same area, on z=0', abs(sum(f.Area for f in f2) - area) < 1e-3 and
+          all(abs(v.Point.z) < 1e-6 for f in f2 for v in f.Vertexes))
+    fc = SF.make_face(g7)
+    check('r14 face feature', fc is not None and not fc.Shape.isNull() and len(fc.Shape.Faces) == 2, fc.Shape.ShapeType)
+    # linked: make the hole bigger, the face updates
+    b7.Shape = Part.makeBox(100, 50, 40).cut(Part.makeCylinder(12, 40, V(30, 25, 0)))
+    d7.recompute()
+    fc.touch(); d7.recompute()
+    check('r14 face follows the part', abs(sum(f.Area for f in fc.Shape.Faces) - (50 - 24) * 40) < 1e-3,
+          sum(f.Area for f in fc.Shape.Faces))
+    # materials: steel has more lines than cast iron at the same spacing; cross hatch two ways
+    fl = f2[0]
+    n_ci = len(SF.hatch_face(fl, 45, 3, 'Cast iron (ANSI31)'))
+    n_st = len(SF.hatch_face(fl, 45, 3, 'Steel (ANSI32)'))
+    n_al = len(SF.hatch_face(fl, 45, 3, 'Aluminium (cross hatch)'))
+    n_br = len(SF.hatch_face(fl, 45, 3, 'Bronze / Brass (ANSI33)'))
+    check('r14 materials differ', n_st > n_ci and n_al > n_ci and n_br > n_ci, (n_ci, n_st, n_al, n_br))
+    SF.set_hatch(g7, 'Steel (ANSI32)', 2.0, 135)
+    check('r14 set hatch', fc.Material == 'Steel (ANSI32)' and abs(fc.UsedSpacing - 2.0) < 1e-9)
+    # stepped (offset) cut: two parallel parts joined by a step -> one flat view, step left out
+    d8 = App.newDocument('step')
+    b8 = d8.addObject('Part::Box', 'B8')
+    b8.Length, b8.Width, b8.Height = 100, 50, 40
+    d8.recompute()
+    pts8 = [V(-10, 0, 10), V(50, 0, 10), V(50, 0, 30), V(110, 0, 30)]
+    g8 = LS.make(b8, pts8, Y, up=V(0, 0, 1))
+    f3, h3, f2, h2, sp = SF.build(b8.Shape, pts8, Y, V(0, 0, 1))
+    bb2 = Part.Compound(f2).BoundBox
+    check('r14 stepped unfold width = part length', abs(bb2.XLength - 100) < 1e-6 and abs(bb2.YLength - 50) < 1e-6,
+          (bb2.XLength, bb2.YLength))
+    check('r14 stepped 3D faces incl. step', abs(sum(f.Area for f in f3) - (100 * 50 + 20 * 50)) < 1e-3)
+    # aligned (angled) cut: true length kept
+    fr = SF.unfold_frames([V(0, 0, 0), V(30, 0, 0), V(60, 0, 30)], Y, V(0, 0, 1))
+    seg2 = Part.LineSegment(V(30, 0, 0), V(60, 0, 30)).toShape()
+    seg2.transformShape(fr[1][2])
+    check('r14 angled part unfolded flat, true length', abs(seg2.BoundBox.XLength - math.sqrt(1800)) < 1e-6
+          and abs(seg2.BoundBox.YLength) < 1e-6, seg2.BoundBox)
+    # to drawing + export
+    v8, lab8, pg8 = SF.to_drawing(g8)
+    settle(d8)
+    ok = False
+    try:
+        ok = len(v8.getVisibleEdges()) > 10
+    except Exception as e:
+        print('INFO edges', e)
+    check('r14 face on drawing with hatch', ok and lab8.Text[0].startswith('SECTION'), (lab8.Text, v8.Scale))
+    check('r14 drawing on A3 template', 'A3' in str(pg8.Template.Template), pg8.Template.Template)
+    dxf = os.path.join(tempfile.gettempdir(), 'lite_face.dxf')
+    try:
+        SF.export_page(pg8, dxf)
+        check('r14 DXF export', os.path.isfile(dxf) and os.path.getsize(dxf) > 1000, os.path.getsize(dxf) if os.path.isfile(dxf) else 0)
+    except Exception as e:
+        print('INFO dxf export headless:', e)
+    # flat face kept for the drawing when the section is undone
+    flat = SF.face_of(g8, True)
+    LS.undo(g8)
+    check('r14 drawing kept after undo', d8.getObject(flat.Name) is not None and d8.getObject(v8.Name) is not None)
+    # move exact, picked axis, rotate preview
+    ps = LS.pieces(g7)
+    c0 = ps[0].Shape.BoundBox.Center
+    LS.move_pieces(g7, [ps[0]], V(0, 0, 12.5))
+    check('r14 exact move', abs(ps[0].Shape.BoundBox.Center.z - c0.z - 12.5) < 1e-6)
+    check('r14 move vector screen', (LS.move_vector('Toward you', 5, V(0, 1, 0)) - V(0, -5, 0)).Length < 1e-9)
+    LS.reset_pieces(g7)
+    a, p = LS.pick_axis(Part.LineSegment(V(0, 0, 0), V(0, 0, 40)).toShape())
+    check('r14 pick straight edge', (a - V(0, 0, 1)).Length < 1e-9 and p.Length < 1e-9)
+    a, p = LS.pick_axis(Part.makeCircle(5, V(1, 2, 3), V(1, 0, 0)))
+    check('r14 pick circle = centre line', abs(abs(a.x) - 1) < 1e-9 and (p - V(1, 2, 3)).Length < 1e-9)
+    check('r14 pick point', LS.pick_axis(Part.Vertex(V(4, 5, 6)))[0] is None)
+    bases = [App.Placement(o.Placement) for o in ps]
+    cen = LS.turn_centres(ps, V(0, 0, 0))
+    LS.rotate_from(ps, bases, V(0, 0, 1), 90, cen)
+    LS.rotate_from(ps, bases, V(0, 0, 1), 30, cen)  # preview again from the start, not added
+    check('r14 live preview from start', abs(ps[0].Placement.Rotation.Angle - math.radians(30)) < 1e-9)
+    # typed points
+    R, U = V(1, 0, 0), V(0, 0, 1)
+    check('r14 typed 40<90', (LS.typed_point('40<90', V(0, 0, 0), R, U) - V(0, 0, 40)).Length < 1e-9)
+    check('r14 typed @20,10', (LS.typed_point('@20,10', V(1, 0, 1), R, U) - V(21, 0, 11)).Length < 1e-9)
+    check('r14 typed length toward mouse', (LS.typed_point('5', V(0, 0, 0), R, U, V(0, 0, 9)) - V(0, 0, 5)).Length < 1e-9)
+    try:
+        LS.typed_point('40<90', None, R, U)
+        check('r14 typed needs first point', False)
+    except RuntimeError:
+        check('r14 typed needs first point', True)
+    # toolbar size choice + update helpers
+    check('r14 size levels', LC.size_level('Auto', False) is None and LC.size_level('Small', False) == 4
+          and LC.size_level('Icons only', True) == 5)
+    check('r14 newer version', LC.newer('1.1.4-r15', '1.1.4-r14') and not LC.newer('1.1.4-r9', '1.1.4-r14'))
+    zp = os.path.join(tempfile.gettempdir(), 'addon_test.zip')
+    root = tempfile.mkdtemp()
+    with zipfile.ZipFile(zp, 'w') as z:
+        z.writestr('Mod/QuickSection/x.py', 'X = 1\n')
+        z.writestr('Mod/QuickSection/__pycache__/x.pyc', 'junk')
+        z.writestr('README.txt', 'r')
+    os.makedirs(os.path.join(root, 'Mod', 'QuickSection', '__pycache__'))
+    n = LC.install_zip(zp, root)
+    check('r14 update installs Mod files only', n == 1 and os.path.isfile(os.path.join(root, 'Mod', 'QuickSection', 'x.py'))
+          and not os.path.isdir(os.path.join(root, 'Mod', 'QuickSection', '__pycache__')))
+except Exception as e:
+    traceback.print_exc()
+    check('section face r14', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')
