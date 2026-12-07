@@ -8,7 +8,7 @@ import time
 import traceback
 import FreeCAD as App
 
-LITE_VERSION = "1.1.4-r10"
+LITE_VERSION = "1.1.4-r11"
 
 
 def num(q, default=0.0):

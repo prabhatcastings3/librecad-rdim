@@ -271,7 +271,7 @@ def _lite_version():
 
 
 def _version_label(mw):
-    """'FreeCAD Lite 1.1.4-r10' at the bottom right, so you always know which fix is installed."""
+    """'FreeCAD Lite 1.1.4-r11' at the bottom right, so you always know which fix is installed."""
     from PySide import QtGui
     sb = mw.statusBar()
     for w in sb.findChildren(QtGui.QLabel):

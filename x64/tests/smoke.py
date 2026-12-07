@@ -243,5 +243,54 @@ except Exception as e:
     traceback.print_exc()
     check('line section', False, e)
 
+# 3D Section r11: lines in several goes + snaps on every edge
+try:
+    import LineSection3D as LS
+    Y = V(0, 1, 0)
+    # two lines drawn separately, second starts on the free end of the first (drawn backwards is fine)
+    p = LS.check_chains([[V(-10, 0, 10), V(40, 0, 10)], [V(110, 0, 30), V(40, 0, 30), V(40, 0, 10)]], Y)
+    check('chains joined into one path', p is not None and len(p) == 4 and
+          {(round(q.x), round(q.z)) for q in (p[0], p[-1])} == {(-10, 10), (110, 30)}, p)
+
+    def refused(chains, word, joined=True):
+        try:
+            LS.check_chains(chains, Y, joined)
+            return False
+        except LS.ChainError as e:
+            return word in str(e) and e.pt is not None
+    check('gap refused', refused([[V(0, 0, 0), V(10, 0, 0)], [V(12, 0, 0), V(20, 0, 5)]], 'not joined'))
+    check('gap allowed while drawing', LS.check_chains([[V(0, 0, 0), V(10, 0, 0)], [V(12, 0, 0), V(20, 0, 5)]], Y, False) is None)
+    check('branch refused', refused([[V(0, 0, 0), V(10, 0, 0), V(20, 0, 0)], [V(10, 0, 0), V(10, 0, 10)]], 'meet'))
+    check('T joint refused', refused([[V(0, 0, 0), V(20, 0, 0)], [V(10, 0, 0), V(10, 0, 10)]], 'MIDDLE'))
+    check('crossing refused', refused([[V(0, 0, 0), V(20, 0, 0)], [V(10, 0, -5), V(10, 0, 10)]], 'cross'))
+    check('going back refused', refused([[V(0, 0, 0), V(20, 0, 0), V(10, 0, 0)]], 'back'))
+    check('loop refused', refused([[V(0, 0, 0), V(20, 0, 0), V(20, 0, 20), V(0, 0, 20), V(0, 0, 0)]], 'loop'))
+    # depth along the view does not matter (point behind on the same screen spot joins)
+    p2 = LS.check_chains([[V(0, 0, 0), V(10, 0, 0)], [V(10, 30, 0), V(10, 30, 10)]], Y)
+    check('join ignores depth', p2 is not None and len(p2) == 3, p2)
+    # snaps: every edge, not only the nearest face; behind points listed too
+    bx = Part.makeBox(100, 50, 40)
+    cy = Part.makeCylinder(10, 40, V(50, 25, 0))
+    sd = LS.SnapData([bx, cy])
+    proj = lambda q: (q.x * 2.0, q.z * 2.0)  # front view, 2 px per mm
+    sd.project(proj)
+    on = dict((n, True) for n in ('End', 'Mid', 'Center', 'Intersection', 'On Edge', 'Tangent'))
+    c = sd.candidates((0.5, 0.5), on, 15, proj)
+    ends = [q for k, q, i in c if k == 'End']
+    check('snap end front and back corner', len(ends) >= 2 and {round(q.y) for q in ends} >= {0, 50}, c[:4])
+    c2 = sd.candidates((100.0, 1.0), on, 15, proj)
+    check('snap mid of edge', any(k == 'Mid' and abs(q.x - 50) < 1e-6 for k, q, i in c2), [(k, q) for k, q, i in c2][:5])
+    c3 = sd.candidates((200.0, 41.0), on, 15, proj)
+    check('snap on edge', any(k == 'On Edge' for k, q, i in c3), [k for k, q, i in c3])
+    cen = [q for k, q, i in sd.candidates((100.0, 80.0), on, 15, proj) if k == 'Center']
+    check('snap centre of hole circle', any(abs(q.x - 50) < 1e-6 and abs(q.y - 25) < 1e-6 for q in cen), cen)
+    off = dict(on); off['End'] = False
+    check('snap filter respected', not any(k == 'End' for k, q, i in sd.candidates((0.5, 0.5), off, 15, proj)))
+    check('drawn points snap', any(k == 'End' and (q - V(7, 0, 7)).Length < 1e-9
+                                   for k, q, i in sd.candidates((14.0, 14.0), on, 15, proj, [V(7, 0, 7)])))
+except Exception as e:
+    traceback.print_exc()
+    check('line section r11', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

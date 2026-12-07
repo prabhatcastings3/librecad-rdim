@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # 3D Section by lines (Lite) - Built by A.S.P.
-# Draw a chain of lines on the 3D view (with LibreCAD style snaps). The chain becomes a
+# Draw lines on the 3D view (LibreCAD style snaps on every edge, N / Tab = next snap).
+# Right-click ends a line; the next can start anywhere. Finish checks they make one joined path. The chain becomes a
 # cutting wall square to the screen. The part is split into pieces you can move.
 # Undo Section brings the full part back. Keep Pieces / Pieces to New File keep them fixed.
 import FreeCAD as App
@@ -247,6 +248,341 @@ def to_new_file(grp, path=None):
     return nd
 
 
+# ---------------------------------------------------------------- lines drawn in several goes (no GUI)
+class ChainError(Exception):
+    """A drawn path that cannot cut. pt = where to look (shown with a red mark)."""
+    def __init__(self, msg, pt=None):
+        Exception.__init__(self, msg)
+        self.pt = pt
+
+
+def _basis(d):
+    d = App.Vector(d)
+    d.normalize()
+    a = App.Vector(1, 0, 0) if abs(d.x) < 0.9 else App.Vector(0, 1, 0)
+    u = d.cross(a)
+    u.normalize()
+    v = d.cross(u)
+    v.normalize()
+    return d, u, v
+
+
+def _seg2(p, a, b):
+    """Distance from 2D point p to segment a-b, and t (0..1) along it."""
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 < 1e-18 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2))
+    qx, qy = ax + dx * t, ay + dy * t
+    return ((p[0] - qx) ** 2 + (p[1] - qy) ** 2) ** 0.5, t
+
+
+def _seg_seg(a, b, c, d):
+    """2D: smallest distance between segments a-b and c-d, and the point on a-b where it happens."""
+    best = None
+    for p, s0, s1, own in ((c, a, b, False), (d, a, b, False), (a, c, d, True), (b, c, d, True)):
+        dd, t = _seg2(p, s0, s1)
+        q = (s0[0] + (s1[0] - s0[0]) * t, s0[1] + (s1[1] - s0[1]) * t) if not own else p
+        if best is None or dd < best[0]:
+            best = (dd, q)
+    # proper crossing
+    def cr(o, p, q):
+        return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+    d1, d2, d3, d4 = cr(c, d, a), cr(c, d, b), cr(a, b, c), cr(a, b, d)
+    if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and d1 != d2:
+        t = d1 / (d1 - d2)
+        return 0.0, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+    return best
+
+
+def check_chains(chains, d, joined=True, tol=1e-3):
+    """Lines drawn in several goes (right-click ends one, the next can start anywhere).
+    Together they must make ONE open path: each line joins another only at a free end,
+    no branches, no crossings, no going back over a line, no closed loop.
+    joined=True also needs every line connected. Returns the path as one list of points.
+    Raises ChainError(message, point) telling what to correct."""
+    d, u, v = _basis(d)
+    nodes = []
+
+    def node(q):
+        for i, n in enumerate(nodes):
+            w = q - n
+            w = w - d * w.dot(d)
+            if w.Length <= tol:
+                return i
+        nodes.append(App.Vector(q))
+        return len(nodes) - 1
+
+    segs = []
+    for ch in chains:
+        idx = []
+        for q in ch:
+            k = node(App.Vector(q))
+            if not idx or idx[-1] != k:
+                idx.append(k)
+        for a, b in zip(idx, idx[1:]):
+            segs.append((a, b))
+    if not segs:
+        raise ChainError('Draw at least one line (2 points).')
+    p2 = [(n.dot(u), n.dot(v)) for n in nodes]
+    mm = lambda a, b: ((p2[a][0] - p2[b][0]) ** 2 + (p2[a][1] - p2[b][1]) ** 2) ** 0.5
+    seen = set()
+    for a, b in segs:
+        k = (min(a, b), max(a, b))
+        if k in seen:
+            raise ChainError('A line is drawn twice (it goes back over another line). Remove one of them with Back.',
+                             (nodes[a] + nodes[b]) * 0.5)
+        seen.add(k)
+    for i in range(len(segs)):
+        a, b = segs[i]
+        for j in range(i + 1, len(segs)):
+            c, e = segs[j]
+            shared = {a, b} & {c, e}
+            if shared:
+                n = shared.pop()
+                o1 = b if a == n else a
+                o2 = e if c == n else c
+                if len({a, b, c, e}) == 2:
+                    continue
+                w1 = (p2[o1][0] - p2[n][0], p2[o1][1] - p2[n][1])
+                w2 = (p2[o2][0] - p2[n][0], p2[o2][1] - p2[n][1])
+                l1, l2 = mm(o1, n), mm(o2, n)
+                if l1 > tol and l2 > tol:
+                    cosang = (w1[0] * w2[0] + w1[1] * w2[1]) / (l1 * l2)
+                    if cosang > 0.9998:
+                        raise ChainError('The line turns back over the line before it. A cut must not go back '
+                                         'on itself. Use Back and draw it again.', nodes[n])
+                continue
+            dd, q = _seg_seg(p2[a], p2[b], p2[c], p2[e])
+            if dd <= tol:
+                pt = u * q[0] + v * q[1] + d * nodes[a].dot(d)
+                ends = [x for x in (a, b, c, e) if ((p2[x][0] - q[0]) ** 2 + (p2[x][1] - q[1]) ** 2) ** 0.5 <= tol * 10]
+                if ends:
+                    raise ChainError('A line end touches the MIDDLE of another line. Lines may join only end to end '
+                                     '(use End snap on the free end).', pt)
+                raise ChainError('Two lines cross here. A cut path must not cross itself.', pt)
+    deg = {}
+    adj = {}
+    for a, b in segs:
+        deg[a] = deg.get(a, 0) + 1
+        deg[b] = deg.get(b, 0) + 1
+        adj.setdefault(a, []).append(b)
+        adj.setdefault(b, []).append(a)
+    for n, k in deg.items():
+        if k > 2:
+            raise ChainError('%d lines meet at this point. A cut path can not branch: only 2 lines may meet at a corner.' % k,
+                             nodes[n])
+    comps = []
+    left = set(deg)
+    while left:
+        s = left.pop()
+        st, comp = [s], {s}
+        while st:
+            x = st.pop()
+            for y in adj[x]:
+                if y not in comp:
+                    comp.add(y)
+                    left.discard(y)
+                    st.append(y)
+        comps.append(comp)
+    for comp in comps:
+        if all(deg[n] == 2 for n in comp):
+            raise ChainError('The lines make a closed loop. A cut path needs two open ends: remove the last line with Back.',
+                             nodes[min(comp)])
+    if not joined:
+        return None
+    if len(comps) > 1:
+        best = None
+        for i in range(len(comps)):
+            for j in range(len(comps)):
+                if i == j:
+                    continue
+                for a in comps[i]:
+                    if deg[a] != 1:
+                        continue
+                    for b in comps[j]:
+                        if deg[b] == 1 and (best is None or mm(a, b) < best[0]):
+                            best = (mm(a, b), a, b)
+        gap, a, b = best
+        raise ChainError('The lines are not joined: gap of %.2f mm here (%d separate pieces of line). '
+                         'Start or end each line on a free end of another line (End snap), '
+                         'or use Back to remove the wrong one.' % (gap, len(comps)), nodes[a])
+    start = [n for n in deg if deg[n] == 1][0]
+    path, prev, cur = [start], None, start
+    while True:
+        nxt = [y for y in adj[cur] if y != prev]
+        if not nxt:
+            break
+        prev, cur = cur, nxt[0]
+        path.append(cur)
+    return [App.Vector(nodes[n]) for n in path]
+
+
+# ---------------------------------------------------------------- snaps on the whole model (no GUI)
+class SnapData:
+    """Snap points of EVERY edge of the model (also edges behind faces), not only the one under the mouse.
+    project(proj) maps them to the screen once per camera; candidates() lists all snaps near the mouse,
+    nearest first, so N / Tab can step to the one you want."""
+    MAXE = 30000
+
+    def __init__(self, shapes):
+        self.edges = []
+        for s in shapes:
+            try:
+                self.edges += list(s.Edges)
+            except Exception:
+                pass
+        self.edges = self.edges[:self.MAXE]
+        size = 1.0
+        for s in shapes:
+            try:
+                size = max(size, s.BoundBox.DiagonalLength)
+            except Exception:
+                pass
+        defl = size / 400.0
+        self.ends, self.mids, self.cen, self.polys = [], [], {}, []
+        self._ix = {}
+        seen = set()
+        for i, e in enumerate(self.edges):
+            for vx in e.Vertexes:
+                k = (round(vx.Point.x, 5), round(vx.Point.y, 5), round(vx.Point.z, 5))
+                if k not in seen:
+                    seen.add(k)
+                    self.ends.append((App.Vector(vx.Point), i))
+            try:
+                self.mids.append((e.valueAt((e.FirstParameter + e.LastParameter) / 2.0), i))
+            except Exception:
+                pass
+            try:
+                c = e.Curve
+                if hasattr(c, 'Center') and hasattr(c, 'Radius'):
+                    self.cen[i] = (App.Vector(c.Center), c.Radius, App.Vector(c.Axis))
+            except Exception:
+                pass
+            try:
+                pl = list(e.discretize(Deflection=defl))
+            except Exception:
+                pl = [App.Vector(v.Point) for v in e.Vertexes]
+            if len(pl) > 64:
+                pl = pl[::len(pl) // 64 + 1] + [pl[-1]]
+            self.polys.append(pl)
+        cl, seen = [], set()
+        for i, (c, r, a) in self.cen.items():
+            k = (round(c.x, 5), round(c.y, 5), round(c.z, 5))
+            if k not in seen:
+                seen.add(k)
+                cl.append((c, i))
+        self.cens = cl
+        self.s_ends = self.s_mids = self.s_cens = None
+        self.s_polys = []
+
+    def project(self, proj):
+        P = lambda lst: [(proj(p), p, i) for p, i in lst]
+        self.s_ends, self.s_mids, self.s_cens = P(self.ends), P(self.mids), P(self.cens)
+        self.s_polys = []
+        for pl in self.polys:
+            sp = [proj(q) for q in pl]
+            if len(sp) < 2 or any(s is None for s in sp):
+                self.s_polys.append(None)
+                continue
+            xs = [s[0] for s in sp]
+            ys = [s[1] for s in sp]
+            self.s_polys.append((sp, min(xs), max(xs), min(ys), max(ys)))
+
+    def _inter(self, i):
+        if i not in self._ix:
+            e = self.edges[i]
+            bb = e.BoundBox
+            bb.enlarge(1e-3)
+            out = []
+            for j, o in enumerate(self.edges):
+                if j != i and o.BoundBox.intersect(bb):
+                    try:
+                        out += [App.Vector(v.Point) for v in e.section(o).Vertexes]
+                    except Exception:
+                        pass
+            self._ix[i] = out
+        return self._ix[i]
+
+    def candidates(self, cur, on, pix, proj, extra=(), ref=None):
+        """All snaps near screen point cur: list of (kind, point, edge index or -1), best first."""
+        x, y = cur
+        out = []
+
+        def add(lst, kind):
+            for s, p, i in lst:
+                if s is not None:
+                    dd = ((s[0] - x) ** 2 + (s[1] - y) ** 2) ** 0.5
+                    if dd <= pix:
+                        out.append((0, dd, kind, p, i))
+        if on.get('End'):
+            add(self.s_ends or [], 'End')
+            add([(proj(p), p, -1) for p in extra], 'End')
+        if on.get('Mid'):
+            add(self.s_mids or [], 'Mid')
+        if on.get('Center'):
+            add(self.s_cens or [], 'Center')
+        near = []
+        r = pix * 3
+        for i, sp in enumerate(self.s_polys):
+            if sp is None:
+                continue
+            pts, x0, x1, y0, y1 = sp
+            if x < x0 - r or x > x1 + r or y < y0 - r or y > y1 + r:
+                continue
+            best = None
+            for k in range(len(pts) - 1):
+                dd, t = _seg2((x, y), pts[k], pts[k + 1])
+                if best is None or dd < best[0]:
+                    best = (dd, k, t)
+            if best[0] <= r:
+                near.append((best[0], i, best[1], best[2]))
+        near.sort()
+        near = near[:8]
+        for dd, i, k, t in near:
+            e = self.edges[i]
+            if on.get('Center') and dd <= pix and i in self.cen:
+                out.append((0, dd + 0.5, 'Center', self.cen[i][0], i))
+            if on.get('Tangent') and ref is not None and i in self.cen:
+                C, R, A = self.cen[i]
+                for q in tangent_points(ref, C, R, A):
+                    try:
+                        if e.distToShape(Part.Vertex(q))[0] > 1e-4:
+                            continue
+                    except Exception:
+                        pass
+                    s = proj(q)
+                    if s is not None:
+                        d2 = ((s[0] - x) ** 2 + (s[1] - y) ** 2) ** 0.5
+                        if d2 <= r:
+                            out.append((0 if d2 <= pix else 2, d2, 'Tangent', q, i))
+            if dd > pix:
+                continue
+            if on.get('Intersection'):
+                for q in self._inter(i):
+                    s = proj(q)
+                    if s is not None:
+                        d2 = ((s[0] - x) ** 2 + (s[1] - y) ** 2) ** 0.5
+                        if d2 <= pix:
+                            out.append((0, d2, 'Intersection', q, i))
+            if on.get('On Edge'):
+                pl = self.polys[i]
+                q = pl[k] + (pl[k + 1] - pl[k]) * t
+                try:
+                    q = App.Vector(e.distToShape(Part.Vertex(q))[1][0][0])
+                except Exception:
+                    pass
+                out.append((1, dd, 'On Edge', q, i))
+        out.sort(key=lambda c: (c[0], c[1]))
+        res = []
+        for rk, dd, kind, p, i in out:
+            if any((p - q).Length < 1e-6 for _k, q, _i in res):
+                continue
+            res.append((kind, p, i))
+        return res
+
+
 # ---------------------------------------------------------------- GUI: snap bar + drawing
 SNAPS = [('Free', 'No snap: point where you click', False),
          ('End', 'Endpoint / corner', True),
@@ -389,8 +725,10 @@ def snap_bar():
     ins.setCheckable(True)
     ins.setToolTip('Click a drawn line to add a corner on it, then click where that corner goes')
     acts['Insert'] = ins
-    for txt, tip, key in (('Back', 'Remove the last point (Backspace)', 'back'),
-                          ('Finish', 'Cut with the lines (right-click or Enter)', 'finish'),
+    for txt, tip, key in (('Next Snap', 'Another snap point near the mouse: other edge, point behind (N or Tab)', 'next_snap'),
+                          ('End Line', 'Stop this line; the next click starts a new line anywhere (right-click)', 'end_line'),
+                          ('Back', 'Remove the last point; with no line open, reopen the last line (Backspace)', 'back'),
+                          ('Finish', 'Check the lines are one joined path and cut (Enter)', 'finish'),
                           ('Cancel', 'Stop drawing (Esc)', 'cancel')):
         a = tb.addAction(txt)
         a.setToolTip(tip)
@@ -426,16 +764,21 @@ class Drawer:
         d = App.Vector(d) if d is not None else App.Vector(self.view.getViewDirection())
         d.normalize()
         self.replace = replace
-        self.ins_idx = None
         self.d = d
         self.c = obj.Shape.BoundBox.Center
         rot = self.view.getCameraOrientation()
         self.u = rot.multVec(App.Vector(1, 0, 0))
         self.v = rot.multVec(App.Vector(0, 1, 0))
-        self.pts = [App.Vector(q) for q in (pts or [])]
+        self.done = []  # lines already ended with right-click
+        self.pts = [App.Vector(q) for q in (pts or [])]  # line being drawn
+        self.ins = None  # (line, index) of a corner being placed (Insert)
         self.cur = None
-        self.shape = Part.getShape(obj)
-        self._edges = self.shape.Edges
+        self.err = None
+        self.hit = None  # (kind, edge index, number, of)
+        self.last_xy = None
+        self.cyc, self.cyc_xy = 0, None
+        self._cam = None
+        self.snapdata = SnapData(self._snap_shapes())
         self._build_preview()
         self.cbs = [
             (coin.SoLocation2Event.getClassTypeId(),
@@ -446,9 +789,31 @@ class Drawer:
              self.view.addEventCallbackPivy(coin.SoKeyboardEvent.getClassTypeId(), self.on_key))]
         snap_bar().show()
         _active[0] = self
+        self._msg('click points (snaps work on every edge of the model, N or Tab = next snap). '
+                  'Right-click = end this line, then start the next one anywhere. Enter / Finish = cut.')
+
+    def _snap_shapes(self):
+        shapes = []
         try:
-            Gui.getMainWindow().statusBar().showMessage(
-                '3D Section: click points on the part (snaps on the Section bar). Right-click / Enter = cut, Backspace = back, Esc = cancel.')
+            shapes.append(Part.getShape(self.obj))
+        except Exception:
+            shapes.append(self.obj.Shape)
+        for o in self.doc.Objects:
+            try:
+                if o is self.obj or o.Name.startswith('LineSection') or not o.isDerivedFrom('Part::Feature'):
+                    continue
+                if not o.ViewObject.Visibility or o.Shape.isNull():
+                    continue
+                if o.getParentGeoFeatureGroup() is self.obj:
+                    continue
+                shapes.append(o.Shape)
+            except Exception:
+                pass
+        return shapes
+
+    def _msg(self, text):
+        try:
+            _mw().statusBar().showMessage('3D Section: ' + text)
         except Exception:
             pass
 
@@ -456,60 +821,70 @@ class Drawer:
     def _build_preview(self):
         coin = self.coin
         self.root = coin.SoAnnotation()
-        st = coin.SoDrawStyle()
-        st.lineWidth = 3
-        st.pointSize = 9
-        col = coin.SoBaseColor()
-        col.rgb = (1.0, 0.5, 0.0)
-        self.coords = coin.SoCoordinate3()
-        self.lines = coin.SoLineSet()
-        self.mcol = coin.SoBaseColor()
-        self.mcol.rgb = (0.1, 1.0, 0.2)
-        self.mco = coin.SoCoordinate3()
-        self.mk = coin.SoMarkerSet()
-        try:
-            self.mk.markerIndex = coin.SoMarkerSet.CIRCLE_LINE_9_9
-        except Exception:
-            pass
-        for n in (st, col, self.coords, self.lines):
-            self.root.addChild(n)
-        msep = coin.SoSeparator()
-        for n in (self.mcol, self.mco, self.mk):
-            msep.addChild(n)
-        self.root.addChild(msep)
-        gsep = coin.SoSeparator()
-        gst = coin.SoDrawStyle()
-        gst.lineWidth = 1
-        gst.linePattern = 0xF0F0
-        gcol = coin.SoBaseColor()
-        gcol.rgb = (0.1, 1.0, 0.2)
-        self.gco = coin.SoCoordinate3()
-        self.gls = coin.SoLineSet()
-        for n in (gst, gcol, self.gco, self.gls):
-            gsep.addChild(n)
-        self.root.addChild(gsep)
+
+        def group(rgb, width, marker=None, pattern=None):
+            sep = coin.SoSeparator()
+            st = coin.SoDrawStyle()
+            st.lineWidth = width
+            st.pointSize = 9
+            if pattern:
+                st.linePattern = pattern
+            col = coin.SoBaseColor()
+            col.rgb = rgb
+            co = coin.SoCoordinate3()
+            if marker:
+                shp = coin.SoMarkerSet()
+                try:
+                    shp.markerIndex = getattr(coin.SoMarkerSet, marker)
+                except Exception:
+                    pass
+            else:
+                shp = coin.SoLineSet()
+            for n in (st, col, co, shp):
+                sep.addChild(n)
+            self.root.addChild(sep)
+            return co, shp
+        self.hco, self.hls = group((0.0, 0.85, 1.0), 4)  # snapped edge
+        self.coords, self.lines = group((1.0, 0.5, 0.0), 3)  # drawn lines
+        self.gco, self.gls = group((0.1, 1.0, 0.2), 1, pattern=0xF0F0)  # ortho guide
+        self.mco, self.mk = group((0.1, 1.0, 0.2), 1, 'CIRCLE_LINE_9_9')  # snap marker
+        self.eco, self.emk = group((1.0, 0.0, 0.0), 1, 'CROSS_9_9')  # problem point
         self.guide = None
         self.view.getSceneGraph().addChild(self.root)
         self._refresh()
 
-    def _refresh(self):
-        g = getattr(self, 'guide', None)
-        if g and hasattr(self, 'gco'):
-            self.gco.point.setValues(0, 2, [(q.x, q.y, q.z) for q in g])
-            self.gco.point.setNum(2)
-            self.gls.numVertices.setValue(2)
-        elif hasattr(self, 'gco'):
-            self.gco.point.setNum(0)
-            self.gls.numVertices.setValue(0)
-        p = list(self.pts) + ([self.cur] if self.cur is not None and self.ins_idx is None else [])
-        self.coords.point.setValues(0, len(p), [(q.x, q.y, q.z) for q in p])
-        self.coords.point.setNum(len(p))
-        self.lines.numVertices.setValue(len(p) if len(p) >= 2 else 0)
-        if self.cur is not None:
-            self.mco.point.setValues(0, 1, [(self.cur.x, self.cur.y, self.cur.z)])
-            self.mco.point.setNum(1)
+    @staticmethod
+    def _set(co, ls, lines):
+        lines = [l for l in lines if len(l) >= 2]
+        flat = [(q.x, q.y, q.z) for l in lines for q in l]
+        co.point.setValues(0, len(flat), flat)
+        co.point.setNum(len(flat))
+        if lines:
+            ls.numVertices.setValues(0, len(lines), [len(l) for l in lines])
+            ls.numVertices.setNum(len(lines))
         else:
-            self.mco.point.setNum(0)
+            ls.numVertices.setValue(0)
+
+    @staticmethod
+    def _mark(co, q):
+        if q is None:
+            co.point.setNum(0)
+        else:
+            co.point.setValues(0, 1, [(q.x, q.y, q.z)])
+            co.point.setNum(1)
+
+    def _refresh(self):
+        self._set(self.gco, self.gls, [list(self.guide)] if self.guide else [])
+        cur = list(self.pts)
+        if self.cur is not None and self.ins is None and cur:
+            cur.append(self.cur)
+        self._set(self.coords, self.lines, [list(c) for c in self.done] + [cur])
+        hl = []
+        if self.hit is not None and self.hit[1] >= 0:
+            hl = [self.snapdata.polys[self.hit[1]]]
+        self._set(self.hco, self.hls, hl)
+        self._mark(self.mco, self.cur)
+        self._mark(self.eco, self.err)
 
     def _flat(self, q):
         return q - self.d * ((q - self.c).dot(self.d))
@@ -521,107 +896,58 @@ class Drawer:
         except Exception:
             return None
 
-    def _cands(self, info, pick):
-        acts = _bar['acts']
-        on = lambda n: acts[n].isChecked() and not acts['Free'].isChecked()
-        out = []
-        sub = None
+    def _proj(self, q):
         try:
-            obj = self.doc.getObject(info.get('ParentObject') or info['Object'])
-            name = info.get('SubName') if info.get('ParentObject') else info.get('Component')
-            sub = Part.getShape(obj, name or '', needSubElement=True)
+            s = self.view.getPointOnScreen(q)
+            return (s[0], s[1])
         except Exception:
-            try:
-                sub = self.doc.getObject(info['Object']).Shape.getElement(info['Component'])
-            except Exception:
-                sub = None
-        edges = []
-        if sub is not None and not sub.isNull():
-            if sub.ShapeType == 'Vertex':
-                if on('End'):
-                    out.append(sub.Point)
-            else:
-                edges = sub.Edges
-        for e in edges:
-            if on('End'):
-                out += [v.Point for v in e.Vertexes]
-            if on('Mid'):
-                try:
-                    out.append(e.valueAt((e.FirstParameter + e.LastParameter) / 2.0))
-                except Exception:
-                    pass
-            if on('Center') and hasattr(e.Curve, 'Center'):
-                out.append(App.Vector(e.Curve.Center))
-        if on('End'):
-            out += list(self.pts)
-        best = self._nearest(out, pick)
-        if best is None and on('Tangent') and self.pts:
-            P = self.pts[-1] if self.ins_idx is None else self.pts[self.ins_idx - 1]
-            tp = []
-            for e in edges:
-                c = e.Curve
-                if hasattr(c, 'Center') and hasattr(c, 'Radius'):
-                    for q in tangent_points(P, App.Vector(c.Center), c.Radius, App.Vector(c.Axis)):
-                        try:
-                            if e.distToShape(Part.Vertex(q))[0] < 1e-4:
-                                tp.append(q)
-                        except Exception:
-                            tp.append(q)
-            old = self.PIX
-            self.PIX = 40
-            best = self._nearest(tp, pick)
-            self.PIX = old
-        if best is None and edges and sub.ShapeType == 'Edge':
-            e = edges[0]
-            if on('Intersection'):
-                ip = []
-                bb = e.BoundBox
-                bb.enlarge(1e-3)
-                for o in self._edges:
-                    if o.BoundBox.intersect(bb) and not o.isSame(e):
-                        try:
-                            ip += [v.Point for v in e.section(o).Vertexes]
-                        except Exception:
-                            pass
-                best = self._nearest(ip, pick)
-            if best is None and on('On Edge'):
-                try:
-                    best = e.distToShape(Part.Vertex(pick))[1][0][0]
-                except Exception:
-                    pass
-        return best
+            return None
 
-    def _nearest(self, pts, pick_scr):
-        best, bd = None, self.PIX
-        for q in pts:
-            s = self._scr(q)
-            if s is None:
-                continue
-            dd = (s - pick_scr).Length
-            if dd < bd:
-                best, bd = q, dd
-        return best
+    def _project(self):
+        """Snap points to the screen again only when the camera moved."""
+        key = []
+        for q in (self.c, self.c + self.u * 10, self.c + self.v * 10, self.c + self.d * 10):
+            s = self._proj(q)
+            key.append(None if s is None else (round(s[0], 2), round(s[1], 2)))
+        key = tuple(key)
+        if key != self._cam:
+            self.snapdata.project(self._proj)
+            self._cam = key
+
+    def _ref(self):
+        """The point the line is drawn from (for Ortho and Tangent)."""
+        if self.ins is not None:
+            lst, i = self.ins
+            return lst[i - 1] if i > 0 else None
+        return self.pts[-1] if self.pts else None
+
+    def _drawn(self):
+        out = []
+        for lst in self.done + [self.pts]:
+            for k, q in enumerate(lst):
+                if self.ins is not None and lst is self.ins[0] and k == self.ins[1]:
+                    continue
+                out.append(q)
+        return out
 
     def snap(self, x, y):
         acts = _bar['acts']
+        free = acts['Free'].isChecked()
+        on = dict((n, acts[n].isChecked() and not free)
+                  for n in ('End', 'Mid', 'Center', 'Intersection', 'On Edge', 'Tangent'))
         raw = self._flat(App.Vector(self.view.getPoint(x, y)))
+        ref = self._ref()
         q = None
-        info = None
-        try:
-            info = self.view.getObjectInfo((x, y))
-        except Exception:
-            info = None
-        scr = App.Vector(x, y, 0)
-        if info and not acts['Free'].isChecked():
-            try:
-                hit = App.Vector(info['x'], info['y'], info['z'])
-            except Exception:
-                hit = raw
-            q = self._cands(info, scr)
-            if q is None and acts['On Edge'].isChecked() and 'Edge' in str(info.get('Component', '')):
-                q = hit
-        elif not acts['Free'].isChecked() and acts['End'].isChecked():
-            q = self._nearest(list(self.pts), scr)
+        self.hit = None
+        if not free and any(on.values()):
+            self._project()
+            cands = self.snapdata.candidates((x, y), on, self.PIX, self._proj, self._drawn(), ref)
+            if cands:
+                if self.cyc_xy is None or abs(x - self.cyc_xy[0]) + abs(y - self.cyc_xy[1]) > 6:
+                    self.cyc, self.cyc_xy = 0, None
+                k = self.cyc % len(cands)
+                kind, q, ei = cands[k]
+                self.hit = (kind, ei, k + 1, len(cands))
         snapped = q is not None
         if q is None:
             q = raw
@@ -632,8 +958,8 @@ class Drawer:
                 q = self.c + self.u * a + self.v * b
         q = self._flat(q)
         self.guide = None
-        if acts['Ortho'].isChecked() and self.pts:
-            p0 = self.pts[-1] if self.ins_idx is None else self.pts[self.ins_idx - 1]
+        if acts['Ortho'].isChecked() and ref is not None:
+            p0 = ref
             dr = raw - p0
             # direction (across / up) follows the mouse, not the snapped point,
             # so a snap off the line only sets how far the straight line goes
@@ -644,15 +970,34 @@ class Drawer:
             if snapped and (q2 - q).Length > 1e-6:
                 self.guide = (q, q2)  # dashed helper line from the snap to the stop point
             q = q2
+        if self.hit:
+            kind, ei, k, n = self.hit
+            self._msg('snap %s%s. Right-click = end line, Enter = cut, Backspace = back.'
+                      % (kind, ('  (%d of %d, N or Tab = next)' % (k, n)) if n > 1 else ''))
         return q
+
+    def _place(self):
+        if self.last_xy is None:
+            return
+        self.cur = self.snap(*self.last_xy)
+        if self.ins is not None:
+            lst, i = self.ins
+            lst[i] = self.cur
+        self._refresh()
+
+    def next_snap(self):
+        """Step to the next snap point under the mouse (another edge, a point behind, ...)."""
+        if self.last_xy is None:
+            return
+        self.cyc += 1
+        self.cyc_xy = self.last_xy
+        self._place()
 
     def on_move(self, cb):
         try:
             pos = cb.getEvent().getPosition()
-            self.cur = self.snap(pos[0], pos[1])
-            if self.ins_idx is not None:
-                self.pts[self.ins_idx] = self.cur
-            self._refresh()
+            self.last_xy = (pos[0], pos[1])
+            self._place()
         except Exception as e:
             LC.log('3D Section move: %s' % e)
 
@@ -665,17 +1010,25 @@ class Drawer:
         if b == coin.SoMouseButtonEvent.BUTTON1:
             pos = ev.getPosition()
             try:
+                self.last_xy = (pos[0], pos[1])
                 q = self.snap(pos[0], pos[1])
-                if self.ins_idx is not None:
-                    self.pts[self.ins_idx] = q
-                    self.ins_idx = None
-                elif _bar['acts']['Insert'].isChecked() and len(self.pts) >= 2:
-                    i = self._seg_at(pos[0], pos[1])
-                    if i is not None:
-                        self.pts.insert(i + 1, q)
-                        self.ins_idx = i + 1
+                if self.ins is not None:
+                    lst, i = self.ins
+                    lst[i] = q
+                    self.ins = None
+                elif _bar['acts']['Insert'].isChecked() and self._lines_count() > 0:
+                    hit = self._seg_at(pos[0], pos[1])
+                    if hit is not None:
+                        lst, i = hit
+                        lst.insert(i + 1, q)
+                        self.ins = (lst, i + 1)
+                    else:
+                        self._msg('Insert: click ON a drawn line to add a corner to it.')
                 else:
+                    if not self.pts and self.done:
+                        self._msg('new line started. Right-click = end it, Enter = cut.')
                     self.pts.append(q)
+                self.err = None
                 self._refresh()
             except Exception as e:
                 LC.log('3D Section click: %s' % e)
@@ -683,7 +1036,7 @@ class Drawer:
         elif b == coin.SoMouseButtonEvent.BUTTON2:
             cb.setHandled()
             from PySide import QtCore
-            QtCore.QTimer.singleShot(0, self.finish)
+            QtCore.QTimer.singleShot(0, self.end_line)
 
     def on_key(self, cb):
         ev = cb.getEvent()
@@ -701,31 +1054,71 @@ class Drawer:
         elif k == coin.SoKeyboardEvent.BACKSPACE:
             cb.setHandled()
             self.back()
+        elif k in (coin.SoKeyboardEvent.TAB, coin.SoKeyboardEvent.N):
+            cb.setHandled()
+            self.next_snap()
+
+    def _lines_count(self):
+        return sum(1 for l in self.done + [self.pts] if len(l) >= 2)
 
     def _seg_at(self, x, y):
         m = App.Vector(x, y, 0)
         best, bd = None, self.PIX
-        for i in range(len(self.pts) - 1):
-            a, b = self._scr(self.pts[i]), self._scr(self.pts[i + 1])
-            if a is None or b is None:
-                continue
-            ab = b - a
-            L2 = ab.dot(ab)
-            t = 0.0 if L2 < 1e-9 else max(0.0, min(1.0, (m - a).dot(ab) / L2))
-            dd = (a + ab * t - m).Length
-            if dd < bd:
-                best, bd = i, dd
+        for lst in self.done + [self.pts]:
+            for i in range(len(lst) - 1):
+                a, b = self._scr(lst[i]), self._scr(lst[i + 1])
+                if a is None or b is None:
+                    continue
+                ab = b - a
+                L2 = ab.dot(ab)
+                t = 0.0 if L2 < 1e-9 else max(0.0, min(1.0, (m - a).dot(ab) / L2))
+                dd = (a + ab * t - m).Length
+                if dd < bd:
+                    best, bd = (lst, i), dd
         return best
 
-    def back(self):
-        if self.ins_idx is not None:
-            self.pts.pop(self.ins_idx)
-            self.ins_idx = None
-            self._refresh()
+    def _show_err(self, e):
+        self.err = getattr(e, 'pt', None)
+        self._refresh()
+        LC.info('3D Section - please correct the lines',
+                '%s\n\nThe red cross shows where.\nBackspace removes the last point (when no line is open it reopens '
+                'the last line). Insert lets you add / move a corner. Esc cancels.' % e)
+
+    def end_line(self):
+        """Right-click: stop this line. The next click starts a new line anywhere."""
+        if _active[0] is not self or self.ins is not None:
             return
-        if self.pts:
-            self.pts.pop()
+        if len(self.pts) >= 2:
+            try:
+                check_chains(self.done + [self.pts], self.d, joined=False)
+            except ChainError as e:
+                self._show_err(e)
+                return
+            self.done.append(self.pts)
+            self.pts = []
+            self.cur = None
             self._refresh()
+            self._msg('line ended. Click anywhere to start the next line (join it on a free end with End snap), '
+                      'Enter / Finish = cut.')
+        elif len(self.pts) == 1:
+            self.pts = []
+            self._refresh()
+            self._msg('single point removed. Click to start a line, Enter / Finish = cut.')
+        else:
+            self._msg('no line open. Click to start a new line, or press Enter / Finish to cut.')
+
+    def back(self):
+        if self.ins is not None:
+            lst, i = self.ins
+            lst.pop(i)
+            self.ins = None
+        elif self.pts:
+            self.pts.pop()
+        elif self.done:
+            self.pts = self.done.pop()  # reopen the last line
+            self._msg('last line reopened: continue it, or Backspace again to remove its points.')
+        self.err = None
+        self._refresh()
 
     def _stop(self):
         for t, h in self.cbs:
@@ -750,10 +1143,16 @@ class Drawer:
     def finish(self):
         if _active[0] is not self:
             return
-        if len(self.pts) < 2:
-            LC.info('3D Section', 'Click at least 2 points across the part, then right-click or Finish.')
+        self.ins = None
+        chains = [list(c) for c in self.done] + ([list(self.pts)] if len(self.pts) >= 2 else [])
+        if not chains:
+            LC.info('3D Section', 'Click at least 2 points across the part, then Enter or Finish.')
             return
-        pts = list(self.pts)
+        try:
+            pts = check_chains(chains, self.d, joined=True)
+        except ChainError as e:
+            self._show_err(e)
+            return
         self._stop()
         try:
             self.doc.openTransaction('3D Section by lines')

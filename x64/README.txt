@@ -16,6 +16,13 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r11 (7 Dec 2026)
+- 3D Section snaps work on EVERY edge of the model (also edges behind faces), not only the face under the mouse
+- Several snaps near the mouse: press N or Tab (or Next Snap) to step to the one you want; the snapped edge lights up blue
+- Right-click ends a line; click anywhere to start the next one. Backspace with no line open reopens the last line
+- Enter / Finish checks the lines make one joined path. Gap, branch, T joint, crossing, going back or closed loop:
+  a pop-up says what to correct and a red cross shows where; you stay in drawing to fix it
+
 1.1.4-r2 (5 Dec 2026)
 - Every tool error shows a pop-up and is saved in user\Lite-log.txt
 - Section: no unit errors, works on rotated views, finds free space on the sheet, one letter list (no I O Q), checks the cut line crosses the part, half section updates with the model
