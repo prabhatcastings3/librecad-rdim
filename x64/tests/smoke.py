@@ -332,5 +332,15 @@ except Exception as e:
     traceback.print_exc()
     check('rotate pieces r12', False, e)
 
+# r13: toolbars shrink to fit one line
+try:
+    check('r13 fit picks first that fits', LC.pick_level([1400, 1200, 1000, 900], 1100) == 2)
+    check('r13 fit full size when room', LC.pick_level([800, 700], 1100) == 0)
+    check('r13 fit smallest when nothing fits', LC.pick_level([3000, 2500], 1100) == 1)
+    check('r13 fit levels shrink', all(a[0] >= b[0] or b[1] == 'icon' for a, b in zip(LC.ICON_LEVELS, LC.ICON_LEVELS[1:])))
+except Exception as e:
+    traceback.print_exc()
+    check('toolbar fit r13', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

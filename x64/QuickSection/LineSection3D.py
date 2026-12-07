@@ -866,6 +866,7 @@ def snap_bar():
     mw = _mw()
     tb = QtGui.QToolBar('Lite 3D Section', mw)
     tb.setObjectName('LiteSectionBar')
+    tb.setProperty('liteTextOnly', True)
     tb.setToolButtonStyle(QtCore.Qt.ToolButtonTextOnly)
     mw.addToolBarBreak(QtCore.Qt.TopToolBarArea)
     mw.addToolBar(QtCore.Qt.TopToolBarArea, tb)
@@ -922,6 +923,12 @@ def snap_bar():
     cl = tb.addAction('Close bar')
     cl.triggered.connect(tb.hide)
     _bar.update(tb=tb, acts=acts, grid=grid)
+    try:
+        tb.show()
+        LC.install_toolbar_fit(mw)
+        LC.fit_toolbar(tb, mw.width() - 16)
+    except Exception as e:
+        LC.log('section bar fit: %s' % e)
     return tb
 
 

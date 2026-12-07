@@ -8,7 +8,7 @@ import time
 import traceback
 import FreeCAD as App
 
-LITE_VERSION = "1.1.4-r12"
+LITE_VERSION = "1.1.4-r13"
 
 
 def num(q, default=0.0):
@@ -217,3 +217,104 @@ def next_letter(doc):
 
 def shapes_of(view):
     return [s.Shape for s in getattr(view, 'Source', []) if hasattr(s, 'Shape') and not s.Shape.isNull()]
+
+
+# ---------------------------------------------------------------- toolbars fit in one line
+# (icon px, style, font pt): biggest first; the first that fits the window width is used.
+ICON_LEVELS = ((26, 'under', 0), (22, 'under', 8), (20, 'under', 7.5), (18, 'under', 7),
+               (16, 'under', 6.5), (20, 'icon', 0), (16, 'icon', 0))
+TEXT_LEVELS = ((0, 'text', 0), (0, 'text', 8), (0, 'text', 7.5), (0, 'text', 7), (0, 'text', 6.5), (0, 'text', 6))
+FIT_BARS = ('LiteToolbar', 'LiteDrawingToolbar', 'LiteSectionBar', 'Custom_Lite', 'Custom_LiteDrawing')
+
+
+def pick_level(widths, avail):
+    """widths[i] = bar width at level i. First level that fits, else the smallest."""
+    for i, w in enumerate(widths):
+        if w <= avail:
+            return i
+    return len(widths) - 1
+
+
+def _apply_level(tb, lvl):
+    from PySide import QtCore
+    ic, style, pt = lvl
+    if style == 'text':
+        tb.setToolButtonStyle(QtCore.Qt.ToolButtonTextOnly)
+    elif style == 'icon':
+        tb.setToolButtonStyle(QtCore.Qt.ToolButtonIconOnly)
+    else:
+        tb.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
+    if ic:
+        tb.setIconSize(QtCore.QSize(ic, ic))
+    if pt:
+        tb.setStyleSheet('QToolButton { font-size: %spt; padding: 1px 2px; margin: 0px; }'
+                         'QLabel, QDoubleSpinBox, QSpinBox { font-size: %spt; }' % (pt, pt))
+    else:
+        tb.setStyleSheet('')
+    try:
+        tb.layout().invalidate()
+    except Exception:
+        pass
+    tb.updateGeometry()
+    return tb.sizeHint().width()
+
+
+def fit_toolbar(tb, avail=None):
+    """Make the bar's icons / text smaller, step by step, until the whole bar fits in one line."""
+    try:
+        if tb is None or not tb.isVisible():
+            return None
+        if avail is None:
+            p = tb.parentWidget()
+            avail = (p.width() if p is not None else 1200) - 16
+        textonly = tb.property('liteTextOnly')
+        if textonly is None:
+            from PySide import QtCore
+            textonly = tb.toolButtonStyle() == QtCore.Qt.ToolButtonTextOnly
+            tb.setProperty('liteTextOnly', bool(textonly))
+        levels = TEXT_LEVELS if textonly else ICON_LEVELS
+        for i, lvl in enumerate(levels):
+            if _apply_level(tb, lvl) <= avail:
+                return i
+        return len(levels) - 1
+    except Exception as e:
+        log('fit_toolbar: %s' % e)
+        return None
+
+
+def fit_all_toolbars(win=None):
+    try:
+        from PySide import QtGui
+        win = win or mw()
+        if win is None:
+            return
+        for tb in win.findChildren(QtGui.QToolBar):
+            if tb.objectName() in FIT_BARS or tb.windowTitle() in ('Lite', 'Lite Drawing', 'Lite 3D Section'):
+                fit_toolbar(tb, win.width() - 16)
+    except Exception as e:
+        log('fit_all_toolbars: %s' % e)
+
+
+_fit = {}
+
+
+def install_toolbar_fit(win=None):
+    """Re-fit the Lite bars whenever the window is resized (and once now)."""
+    from PySide import QtCore
+    win = win or mw()
+    if win is None:
+        return
+    if _fit.get('f') is None:
+        timer = QtCore.QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(lambda: fit_all_toolbars(win))
+
+        class _F(QtCore.QObject):
+            def eventFilter(self, obj, ev):
+                if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
+                    timer.start(200)
+                return False
+        f = _F(win)
+        win.installEventFilter(f)
+        _fit.update(f=f, t=timer)
+    _fit['t'].start(200)

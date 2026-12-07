@@ -183,6 +183,11 @@ def _lite_cleanup(*args):
     except Exception as e:
         App.Console.PrintLog("LiteUI watermark: %s\n" % e)
     _version_label(mw)
+    try:
+        import LiteCommon
+        LiteCommon.install_toolbar_fit(mw)  # icons / text get smaller so each bar fits in one line
+    except Exception as e:
+        App.Console.PrintLog("LiteUI fit toolbars: %s\n" % e)
     if not _checked[0]:
         _checked[0] = True
         _self_test()

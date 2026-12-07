@@ -16,6 +16,10 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r13 (7 Dec 2026)  - add-on update
+- Toolbars fit in one line: icons and text get smaller step by step to fit the window width (also when you resize).
+  If still too wide, the Lite bars show icons only (names in the tooltip)
+
 1.1.4-r12 (7 Dec 2026)  - add-on update: FreeCAD-Lite-Addon.zip, run Install-Lite-Addon.bat
 - 3D Section: Rotate Pieces on the Section bar. Turn the selected pieces (or all) about the screen axes, X, Y, Z or your own axis,
   by any degree (minus = other way). Each piece about its own centre, or all together. Turn back, Reset, Ctrl+Z undo
