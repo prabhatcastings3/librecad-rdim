@@ -16,82 +16,54 @@ struct ToolIcon {
     std::shared_ptr<Pixmap> pixmap;
 };
 static ToolIcon Toolbar[] = {
-    { "line",            Command::LINE_SEGMENT,
-      N_("Sketch line segment"),                              {} },
-    { "rectangle",       Command::RECTANGLE,
-      N_("Sketch rectangle"),                                 {} },
-    { "circle",          Command::CIRCLE,
-      N_("Sketch circle"),                                    {} },
-    { "arc",             Command::ARC,
-      N_("Sketch arc of a circle"),                           {} },
-    { "text",            Command::TTF_TEXT,
-      N_("Sketch curves from text in a TrueType font"),       {} },
-    { "image",           Command::IMAGE,
-      N_("Sketch image from a file"),                         {} },
-    { "tangent-arc",     Command::TANGENT_ARC,
-      N_("Create tangent arc at selected point"),             {} },
-    { "bezier",          Command::CUBIC,
-      N_("Sketch cubic Bezier spline"),                       {} },
-    { "point",           Command::DATUM_POINT,
-      N_("Sketch datum point"),                               {} },
-    { "construction",    Command::CONSTRUCTION,
-      N_("Toggle construction"),                              {} },
-    { "trim",            Command::SPLIT_CURVES,
-      N_("Split lines / curves where they intersect"),        {} },
-    { "",                Command::NONE, "",                   {} },
-
-    { "length",          Command::DISTANCE_DIA,
-      N_("Constrain distance / diameter / length"),           {} },
-    { "angle",           Command::ANGLE,
-      N_("Constrain angle"),                                  {} },
-    { "horiz",           Command::HORIZONTAL,
-      N_("Constrain to be horizontal"),                       {} },
-    { "vert",            Command::VERTICAL,
-      N_("Constrain to be vertical"),                         {} },
-    { "parallel",        Command::PARALLEL,
-      N_("Constrain to be parallel or tangent"),              {} },
-    { "perpendicular",   Command::PERPENDICULAR,
-      N_("Constrain to be perpendicular"),                    {} },
-    { "pointonx",        Command::ON_ENTITY,
-      N_("Constrain point on line / curve / plane / point"),  {} },
-    { "symmetric",       Command::SYMMETRIC,
-      N_("Constrain symmetric"),                              {} },
-    { "equal",           Command::EQUAL,
-      N_("Constrain equal length / radius / angle"),          {} },
-    { "same-orientation",Command::ORIENTED_SAME,
-      N_("Constrain normals in same orientation"),            {} },
-    { "other-supp",      Command::OTHER_ANGLE,
-      N_("Other supplementary angle"),                        {} },
-    { "ref",             Command::REFERENCE,
-      N_("Toggle reference dimension"),                       {} },
-    { "relation",        Command::RELATION,
-      N_("Constrain variables with equation"),                {} },
-    { "",                Command::NONE, "",                   {} },
-
-    { "extrude",         Command::GROUP_EXTRUDE,
-      N_("New group extruding active sketch"),                {} },
-    { "lathe",           Command::GROUP_LATHE,
-      N_("New group rotating active sketch"),                 {} },
-    { "helix",           Command::GROUP_HELIX,
-      N_("New group helix from active sketch"),               {} },
-    { "revolve",         Command::GROUP_REVOLVE,
-      N_("New group revolve active sketch"),                  {} },
-    { "step-rotate",     Command::GROUP_ROT,
-      N_("New group step and repeat rotating"),               {} },
-    { "step-translate",  Command::GROUP_TRANS,
-      N_("New group step and repeat translating"),            {} },
-    { "sketch-in-plane", Command::GROUP_WRKPL,
-      N_("New group in new workplane (thru given entities)"), {} },
-    { "sketch-in-3d",    Command::GROUP_3D,
-      N_("New group in 3d"),                                  {} },
-    { "assemble",        Command::GROUP_LINK,
-      N_("New group linking / assembling file"),              {} },
-    { "",                Command::NONE, "",                   {} },
-
-    { "in3d",            Command::NEAREST_ISO,
-      N_("Nearest isometric view"),                           {} },
-    { "ontoworkplane",   Command::ONTO_WORKPLANE,
-      N_("Align view to active workplane"),                   {} },
+    // FreeCAD style: one row of icons along the top (wraps when the window is narrow).
+    { "file-new",        Command::NEW,            N_("New"),                                  {} },
+    { "file-open",       Command::OPEN,           N_("Open"),                                 {} },
+    { "file-save",       Command::SAVE,           N_("Save"),                                 {} },
+    { "",                Command::NONE, "",                                                   {} },
+    { "edit-undo",       Command::UNDO,           N_("Undo"),                                 {} },
+    { "edit-redo",       Command::REDO,           N_("Redo"),                                 {} },
+    { "",                Command::NONE, "",                                                   {} },
+    { "view-fit",        Command::ZOOM_TO_FIT,    N_("Fit all"),                              {} },
+    { "in3d",            Command::NEAREST_ISO,    N_("Isometric view"),                       {} },
+    { "view-ortho",      Command::NEAREST_ORTHO,  N_("Nearest front / top / right view"),     {} },
+    { "ontoworkplane",   Command::ONTO_WORKPLANE, N_("View sketch (look at the workplane)"),  {} },
+    { "",                Command::NONE, "",                                                   {} },
+    { "sketch-in-plane", Command::GROUP_WRKPL,    N_("New sketch (select a face or workplane first)"), {} },
+    { "sketch-in-3d",    Command::GROUP_3D,       N_("New 3D sketch"),                        {} },
+    { "extrude",         Command::GROUP_EXTRUDE,  N_("Pad / Pocket (extrude the sketch; Pocket = set Difference in the property view)"), {} },
+    { "lathe",           Command::GROUP_LATHE,    N_("Revolution (full 360°)"),               {} },
+    { "revolve",         Command::GROUP_REVOLVE,  N_("Revolve by angle / Groove"),            {} },
+    { "helix",           Command::GROUP_HELIX,    N_("Helix"),                                {} },
+    { "step-translate",  Command::GROUP_TRANS,    N_("Linear pattern"),                       {} },
+    { "step-rotate",     Command::GROUP_ROT,      N_("Polar pattern"),                        {} },
+    { "assemble",        Command::GROUP_LINK,     N_("Insert part (assembly)"),               {} },
+    { "",                Command::NONE, "",                                                   {} },
+    { "point",           Command::DATUM_POINT,    N_("Point"),                                {} },
+    { "line",            Command::LINE_SEGMENT,   N_("Line"),                                 {} },
+    { "rectangle",       Command::RECTANGLE,      N_("Rectangle"),                            {} },
+    { "circle",          Command::CIRCLE,         N_("Circle"),                               {} },
+    { "arc",             Command::ARC,            N_("Arc"),                                  {} },
+    { "tangent-arc",     Command::TANGENT_ARC,    N_("Fillet (tangent arc at the selected corner)"), {} },
+    { "bezier",          Command::CUBIC,          N_("B-spline (Bezier)"),                    {} },
+    { "text",            Command::TTF_TEXT,       N_("Text"),                                 {} },
+    { "image",           Command::IMAGE,          N_("Image"),                                {} },
+    { "construction",    Command::CONSTRUCTION,   N_("Toggle construction geometry"),         {} },
+    { "trim",            Command::SPLIT_CURVES,   N_("Trim / split at intersection"),         {} },
+    { "",                Command::NONE, "",                                                   {} },
+    { "length",          Command::DISTANCE_DIA,   N_("Constrain distance / diameter"),        {} },
+    { "angle",           Command::ANGLE,          N_("Constrain angle"),                      {} },
+    { "horiz",           Command::HORIZONTAL,     N_("Constrain horizontal"),                 {} },
+    { "vert",            Command::VERTICAL,       N_("Constrain vertical"),                   {} },
+    { "pointonx",        Command::ON_ENTITY,      N_("Constrain coincident / point on object"), {} },
+    { "equal",           Command::EQUAL,          N_("Constrain equal"),                      {} },
+    { "parallel",        Command::PARALLEL,       N_("Constrain parallel / tangent"),         {} },
+    { "perpendicular",   Command::PERPENDICULAR,  N_("Constrain perpendicular"),              {} },
+    { "symmetric",       Command::SYMMETRIC,      N_("Constrain symmetric"),                  {} },
+    { "same-orientation",Command::ORIENTED_SAME,  N_("Constrain same orientation"),           {} },
+    { "other-supp",      Command::OTHER_ANGLE,    N_("Other supplementary angle"),            {} },
+    { "ref",             Command::REFERENCE,      N_("Toggle driving / reference dimension"), {} },
+    { "relation",        Command::RELATION,       N_("Relation (equation)"),                  {} },
 };
 
 void GraphicsWindow::ToolbarDraw(UiCanvas *canvas) {
@@ -154,27 +126,32 @@ bool GraphicsWindow::ToolbarMouseDown(int x, int y) {
 bool GraphicsWindow::ToolbarDrawOrHitTest(int mx, int my, UiCanvas *canvas,
                                           Command *hitCommand, int *hitX, int *hitY)
 {
+    // FreeCAD style toolbar: rows of icons across the top of the 3D view.
+    // Coordinates: origin bottom-left, y up.
     double width, height;
     window->GetContentSize(&width, &height);
 
-    int x = 17, y = (int)(height - 21); // 20 is the menu bar height
+    const int step = 30, rowh = 32, sep = 12, margin = 4;
+    int W = (int)width;
+    int top = (int)height;
 
-    // When changing these values, also change the asReference drawing code in drawentity.cpp
-    // as well as the "window->SetMinContentSize(720, 636);" in graphicswin.cpp
-    int fudge = 8;
-    int h = 32*19 + 3*16 + fudge;   // Toolbar height = 19 icons * 32 pixels + 3 dividers * 16 pixels + fudge
-
-    if(h < y) {
-        // If there is enough vertical space leave up to 32 pixels between the menu bar and the toolbar.
-        y -= ((y - h) < 32) ? y - h : 32;
+    // First pass: how many rows are needed.
+    int rows = 1;
+    {
+        int x = margin;
+        for(ToolIcon &icon : Toolbar) {
+            int adv = icon.name.empty() ? sep : step;
+            if(!icon.name.empty() && x + step > W - margin) {
+                rows++;
+                x = margin;
+            }
+            x += adv;
+        }
     }
+    int abot = top - rows * rowh - 2;
 
-    int aleft = 0, aright = 66, atop = y+16+fudge/2, abot = y+16-h;
+    bool withinToolbar = (mx >= 0 && mx <= W && my <= top && my >= abot);
 
-    bool withinToolbar =
-        (mx >= aleft && mx <= aright && my <= atop && my >= abot);
-
-    // Initialize/clear hitCommand.
     if(hitCommand) *hitCommand = Command::NONE;
 
     if(!canvas && !withinToolbar) {
@@ -183,69 +160,61 @@ bool GraphicsWindow::ToolbarDrawOrHitTest(int mx, int my, UiCanvas *canvas,
     }
 
     if(canvas) {
-        canvas->DrawRect(aleft, aright, atop, abot,
-                        /*fillColor=*/{ 30, 30, 30, 255 },
-                        /*outlineColor=*/{});
+        canvas->DrawRect(0, W, top, abot,
+                         /*fillColor=*/{ 38, 38, 42, 255 },
+                         /*outlineColor=*/{});
+        canvas->DrawRect(0, W, abot + 1, abot,
+                         /*fillColor=*/{ 245, 166, 35, 255 },   // thin amber line under the bar
+                         /*outlineColor=*/{});
     }
 
-    bool leftpos = true;
+    int x = margin;
+    int row = 0;
     for(ToolIcon &icon : Toolbar) {
-        if(icon.name.empty()) { // spacer
-            if(!leftpos) {
-                leftpos = true;
-                y -= 32;
-                x -= 32;
-            }
-            y -= 16;
-
-            if(canvas) {
-                // Draw a separator bar in a slightly different color.
-                int divw = 30, divh = 2;
-                canvas->DrawRect(x+16+divw, x+16-divw, y+24+divh, y+24-divh,
-                                 /*fillColor=*/{ 45, 45, 45, 255 },
+        if(icon.name.empty()) { // separator
+            if(canvas && x > margin) {
+                int cx = x + sep / 2, cy = top - row * rowh - rowh / 2;
+                canvas->DrawRect(cx, cx + 1, cy + 12, cy - 12,
+                                 /*fillColor=*/{ 90, 90, 96, 255 },
                                  /*outlineColor=*/{});
             }
-
+            x += sep;
             continue;
         }
+        if(x + step > W - margin) {
+            row++;
+            x = margin;
+        }
+        int cx = x + step / 2;
+        int cy = top - row * rowh - rowh / 2 - 1;
 
         if(icon.pixmap == nullptr) {
             icon.pixmap = LoadPng("icons/graphics-window/" + icon.name + ".png");
         }
 
+        const int boxhw = 14;
         if(canvas) {
-            canvas->DrawPixmap(icon.pixmap,
-                               x - (int)icon.pixmap->width  / 2,
-                               y - (int)icon.pixmap->height / 2);
-
-            if(toolbarHovered == icon.command ||
-               (pending.operation == Pending::COMMAND &&
-                pending.command == icon.command)) {
-                // Highlight the hovered or pending item.
-                const int boxhw = 15;
-                canvas->DrawRect(x+boxhw, x-boxhw, y+boxhw, y-boxhw,
-                                 /*fillColor=*/{ 255, 255, 0, 75 },
-                                 /*outlineColor=*/{});
+            bool active = (toolbarHovered == icon.command ||
+                           (pending.operation == Pending::COMMAND &&
+                            pending.command == icon.command));
+            if(active) {
+                canvas->DrawRect(cx - boxhw, cx + boxhw, cy + boxhw, cy - boxhw,
+                                 /*fillColor=*/{ 245, 166, 35, 90 },
+                                 /*outlineColor=*/{ 245, 166, 35, 255 });
             }
+            canvas->DrawPixmap(icon.pixmap,
+                               cx - (int)icon.pixmap->width  / 2,
+                               cy - (int)icon.pixmap->height / 2);
         } else {
-            const int boxhw = 16;
-            if(mx < (x+boxhw) && mx > (x - boxhw) &&
-               my < (y+boxhw) && my > (y - boxhw))
+            if(mx < (cx + boxhw) && mx > (cx - boxhw) &&
+               my < (cy + boxhw) && my > (cy - boxhw))
             {
                 if(hitCommand) *hitCommand = icon.command;
-                if(hitX) *hitX = x - boxhw;
-                if(hitY) *hitY = (int)height - (y + boxhw);
+                if(hitX) *hitX = cx - boxhw;
+                if(hitY) *hitY = (int)height - (cy + boxhw);
             }
         }
-
-        if(leftpos) {
-            x += 32;
-            leftpos = false;
-        } else {
-            x -= 32;
-            y -= 32;
-            leftpos = true;
-        }
+        x += step;
     }
 
     return withinToolbar;

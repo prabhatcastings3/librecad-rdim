@@ -1,0 +1,34 @@
+name: SolveSpace Lite (Windows x64)
+on:
+  push:
+    branches: [solvespace-lite]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules
+        shell: bash
+        run: .github/scripts/install-windows.sh
+      - name: Build and test
+        shell: bash
+        run: .github/scripts/build-windows.sh release not_openmp x64
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p pkg
+          cp build/bin/RelWithDebInfo/solvespace_single_core_x64.exe pkg/SolveSpace-Lite.exe
+          cp README-LITE.txt pkg/README.txt
+          cp COPYING.txt pkg/
+          7z a -tzip SolveSpace-Lite-x64.zip ./pkg/* > /dev/null
+          ls -la SolveSpace-Lite-x64.zip pkg
+      - name: Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete solvespace-lite --yes --cleanup-tag || true
+          gh release create solvespace-lite SolveSpace-Lite-x64.zip --target solvespace-lite --title "SolveSpace Lite x64" --notes "SolveSpace Lite x64 - Built by A.S.P. FreeCAD style toolbar and menus. Unzip and run SolveSpace-Lite.exe (no install)."

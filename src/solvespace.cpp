@@ -154,8 +154,9 @@ void SolveSpaceUI::Init() {
         TW.window->ThawPosition(settings, "TextWindow");
         GW.window->ThawPosition(settings, "GraphicsWindow");
         if(TW.window->CanDock()) {
+            // FreeCAD style: model / property view docked on the left by default.
             uint32_t side = settings->ThawInt("TextWindowDock",
-                                              (uint32_t)Platform::Window::DockSide::RIGHT);
+                                              (uint32_t)Platform::Window::DockSide::LEFT);
             if(side > (uint32_t)Platform::Window::DockSide::RIGHT) {
                 side = (uint32_t)Platform::Window::DockSide::RIGHT;
             }

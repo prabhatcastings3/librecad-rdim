@@ -661,11 +661,7 @@ void Entity::Draw(DrawAs how, Canvas *canvas) {
                     double s = camera.scale;
                     double h = 60 - camera.height / 2.0;
                     double w = 60 - camera.width  / 2.0;
-                    // Shift the axis to the right if they would overlap with the toolbar.
-                    if(SS.showToolbar) {
-                        if(h + 30 > -(32*19 + 3*16 + 8) / 2)
-                            w += 60;
-                    }
+                    // Toolbar is along the top (FreeCAD style): bottom-left corner is free.
                     tail = camera.projRight.ScaledBy(w/s).Plus(
                            camera.projUp.   ScaledBy(h/s)).Minus(camera.offset);
                 } else {

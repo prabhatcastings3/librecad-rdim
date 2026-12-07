@@ -228,6 +228,13 @@ endif()
 
 add_resources(
     banner.txt
+    icons/graphics-window/edit-redo.png
+    icons/graphics-window/edit-undo.png
+    icons/graphics-window/file-new.png
+    icons/graphics-window/file-open.png
+    icons/graphics-window/file-save.png
+    icons/graphics-window/view-fit.png
+    icons/graphics-window/view-ortho.png
     icons/graphics-window/angle.png
     icons/graphics-window/arc.png
     icons/graphics-window/assemble.png
