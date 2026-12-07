@@ -34,7 +34,9 @@ if errorlevel 8 (
 )
 if exist "%SRC%FreeCAD-Lite.bat" copy /y "%SRC%FreeCAD-Lite.bat" "%T%\FreeCAD-Lite.bat" >nul
 echo.
-echo Done. FreeCAD Lite 1.1.4-r2 is installed.
+set "VER="
+for /f "tokens=2 delims== " %%V in ('findstr /C:"LITE_VERSION =" "%T%\Mod\QuickSection\LiteCommon.py"') do set "VER=%%~V"
+echo Done. FreeCAD Lite %VER% is installed.
 echo The version shows at the bottom right of the FreeCAD window.
 set "SRC=%T%\"
 :start

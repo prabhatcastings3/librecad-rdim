@@ -43,6 +43,13 @@ jobs:
           du -sh FreeCAD-Lite-x64
       - name: Check no kept file needs a removed DLL
         run: python3 checkdeps.py FreeCAD-Lite-x64 orig.txt
+      - name: Add-on zip (small update for an installed FreeCAD Lite)
+        run: |
+          mkdir -p addon/Mod
+          cp -r x64/LiteUI x64/QuickSection addon/Mod/
+          cp x64/Install-Lite-Addon.bat x64/FreeCAD-Lite.bat x64/README.txt addon/
+          (cd addon && 7z a -tzip ../FreeCAD-Lite-Addon.zip . > /dev/null)
+          ls -la FreeCAD-Lite-Addon.zip
       - name: Pack
         run: |
           7z a -mx=9 -mmt=on FreeCAD-Lite-x64-1.1.4.7z FreeCAD-Lite-x64 > /dev/null
@@ -52,4 +59,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete lite-x64-1.1.4 -y --cleanup-tag || true
-          gh release create lite-x64-1.1.4 FreeCAD-Lite-x64-1.1.4.7z --target freecad-lite-x64 --title "FreeCAD Lite x64 (from 1.1.4)" --notes "FreeCAD Lite x64 1.1.4-r11 - Built by A.S.P. Tested on real FreeCAD 1.1.4 before release. New graphite and amber look, trimmed tools, A3 company templates, Quick Section, Cut Line + Complex Section (custom polyline sections from any view). Run FreeCAD-Lite.bat."
+          gh release create lite-x64-1.1.4 FreeCAD-Lite-x64-1.1.4.7z FreeCAD-Lite-Addon.zip --target freecad-lite-x64 --title "FreeCAD Lite x64 (from 1.1.4)" --notes "FreeCAD Lite x64 1.1.4-r11 - Built by A.S.P. Tested on real FreeCAD 1.1.4 before release. New graphite and amber look, trimmed tools, A3 company templates, Quick Section, Cut Line + Complex Section (custom polyline sections from any view). Run FreeCAD-Lite.bat. Already have FreeCAD Lite x64 1.1.4? Download only FreeCAD-Lite-Addon.zip, extract it, double-click Install-Lite-Addon.bat."
