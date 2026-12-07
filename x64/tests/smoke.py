@@ -292,5 +292,45 @@ except Exception as e:
     traceback.print_exc()
     check('line section r11', False, e)
 
+# r12: Rotate Pieces (any axis, any degree)
+try:
+    import LineSection3D as LS
+    d6 = App.newDocument('rot')
+    b6 = d6.addObject('Part::Box', 'B6')
+    b6.Length, b6.Width, b6.Height = 100, 50, 40
+    d6.recompute()
+    g6 = LS.make(b6, [V(50, 0, -10), V(50, 0, 100)], V(0, 1, 0))
+    ps6 = LS.pieces(g6)
+    check('r12 two pieces', len(ps6) == 2, len(ps6))
+    p0 = ps6[0]
+    c0 = p0.Shape.BoundBox.Center
+    v0 = p0.Shape.Volume
+    LS.rotate_pieces(g6, [p0], LS.axis_vector('Z'), 90, 'piece')
+    bb = p0.Shape.BoundBox
+    check('r12 turned 90 about own centre', (bb.Center - c0).Length < 1e-6 and abs(bb.XLength - 50) < 1e-6
+          and abs(bb.YLength - 50) < 1e-6 and abs(p0.Shape.Volume - v0) < 1e-6, (bb, c0))
+    check('r12 other piece untouched', ps6[1].Placement.isIdentity())
+    LS.rotate_pieces(g6, [p0], LS.axis_vector('Z'), -90, 'piece')
+    check('r12 turn back', (p0.Shape.BoundBox.Center - c0).Length < 1e-6 and abs(p0.Shape.BoundBox.XLength - 50) < 1e-6
+          and abs(p0.Shape.BoundBox.YLength - 50) < 1e-6)
+    LS.rotate_pieces(g6, None, LS.axis_vector('Custom', custom=(1, 1, 0)), 37.5, 'all')
+    check('r12 custom axis odd degree all pieces', all(not o.Placement.isIdentity() for o in ps6)
+          and abs(sum(o.Shape.Volume for o in ps6) - 100 * 50 * 40) < 1e-3)
+    LS.rotate_pieces(g6, None, LS.axis_vector('Screen up-down', view_right=V(1, 0, 0)), 400, 'all')
+    LS.reset_pieces(g6)
+    check('r12 reset', all(o.Placement.isIdentity() for o in ps6))
+    try:
+        LS.axis_vector('Custom', custom=(0, 0, 0))
+        check('r12 zero axis refused', False)
+    except RuntimeError:
+        check('r12 zero axis refused', True)
+    LS.spread(g6)
+    LS.rotate_pieces(g6, [ps6[1]], LS.axis_vector('Y'), 180)
+    nd6 = LS.to_new_file(g6)
+    check('r12 rotated pieces to new file', len(nd6.Objects) == 2 and abs(sum(o.Shape.Volume for o in nd6.Objects) - 200000) < 1e-3)
+except Exception as e:
+    traceback.print_exc()
+    check('rotate pieces r12', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

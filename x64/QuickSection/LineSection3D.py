@@ -2,7 +2,7 @@
 # 3D Section by lines (Lite) - Built by A.S.P.
 # Draw lines on the 3D view (LibreCAD style snaps on every edge, N / Tab = next snap).
 # Right-click ends a line; the next can start anywhere. Finish checks they make one joined path. The chain becomes a
-# cutting wall square to the screen. The part is split into pieces you can move.
+# cutting wall square to the screen. The part is split into pieces you can move and rotate (any axis, any degree).
 # Undo Section brings the full part back. Keep Pieces / Pieces to New File keep them fixed.
 import FreeCAD as App
 import Part
@@ -185,6 +185,60 @@ def spread(grp, gap=None):
         v.normalize()
         lk.Placement = App.Placement(v * gap, App.Rotation())
     grp.Document.recompute()
+
+
+def axis_vector(name, view_dir=None, view_up=None, view_right=None, custom=None):
+    """Turning axis: X / Y / Z, the three screen axes, or a custom (x, y, z)."""
+    n = (name or 'Z').strip().lower()
+    if n.startswith('custom'):
+        v = App.Vector(*custom) if custom is not None else App.Vector()
+    elif n in ('x', 'y', 'z'):
+        v = App.Vector(*[1.0 if n == a else 0.0 for a in 'xyz'])
+    elif 'flat' in n:
+        v = App.Vector(view_dir or App.Vector(0, 0, 1))
+    elif 'left' in n:      # screen left-right: turn about the screen's up axis
+        v = App.Vector(view_up or App.Vector(0, 1, 0))
+    elif 'up' in n:        # screen up-down: turn about the screen's right axis
+        v = App.Vector(view_right or App.Vector(1, 0, 0))
+    else:
+        raise RuntimeError('unknown axis %s' % name)
+    if v.Length < 1e-9:
+        raise RuntimeError('the custom axis is zero: give X, Y or Z a value.')
+    v.normalize()
+    return v
+
+
+def rotate_pieces(grp, objs, axis, deg, about='piece'):
+    """Turn pieces by deg (any value; minus = other way) about axis.
+    about: 'piece' = each piece about its own centre, 'all' = about the centre of all pieces, or a point."""
+    objs = list(objs) if objs else pieces(grp)
+    if not objs:
+        return []
+    axis = App.Vector(axis)
+    if isinstance(about, App.Vector):
+        fixed = about
+    elif about == 'all':
+        bb = objs[0].Shape.BoundBox
+        for o in objs[1:]:
+            bb.add(o.Shape.BoundBox)
+        fixed = bb.Center
+    else:
+        fixed = None
+    for o in objs:
+        c = fixed if fixed is not None else o.Shape.BoundBox.Center
+        r = App.Placement(App.Vector(), App.Rotation(axis, float(deg)), c)
+        o.Placement = r.multiply(o.Placement)
+    grp.Document.recompute()
+    return objs
+
+
+def reset_pieces(grp, objs=None):
+    """Put pieces back where they were cut (no move, no turn)."""
+    objs = list(objs) if objs else pieces(grp)
+    for o in objs:
+        o.Placement = App.Placement()
+    grp.Document.recompute()
+    return objs
 
 
 def undo(grp):
@@ -683,6 +737,127 @@ def _do_newfile(g):
     LC.info('Pieces to New File', 'Saved:\n%s\n\nIt is open in a new tab.' % path)
 
 
+ROT_AXES = ('Screen (spin flat)', 'Screen left-right', 'Screen up-down', 'X', 'Y', 'Z', 'Custom')
+
+
+def _view_axes():
+    import FreeCADGui as Gui
+    try:
+        v = Gui.ActiveDocument.ActiveView
+        o = v.getCameraOrientation()
+        d = v.getViewDirection()
+        return App.Vector(d), o.multVec(App.Vector(0, 1, 0)), o.multVec(App.Vector(1, 0, 0))
+    except Exception:
+        return App.Vector(0, 0, -1), App.Vector(0, 1, 0), App.Vector(1, 0, 0)
+
+
+def _do_rotate(g):
+    """Rotate Pieces panel: any axis, any degree, stays open so you can turn again."""
+    from PySide import QtGui
+    import FreeCADGui as Gui
+    old = _bar.get('rot')
+    if old is not None:
+        try:
+            old.show()
+            old.raise_()
+            return
+        except Exception:
+            pass
+    dlg = QtGui.QDialog(_mw())
+    dlg.setWindowTitle('Rotate Pieces - Lite')
+    lay = QtGui.QFormLayout(dlg)
+    who = QtGui.QComboBox()
+    who.addItems(['Selected pieces', 'All pieces'])
+    lay.addRow('Turn:', who)
+    ax = QtGui.QComboBox()
+    ax.addItems(list(ROT_AXES))
+    lay.addRow('Axis:', ax)
+    cw = QtGui.QWidget()
+    ch = QtGui.QHBoxLayout(cw)
+    ch.setContentsMargins(0, 0, 0, 0)
+    cus = []
+    for t, val in (('X', 0.0), ('Y', 0.0), ('Z', 1.0)):
+        b = QtGui.QDoubleSpinBox()
+        b.setRange(-1e6, 1e6)
+        b.setDecimals(3)
+        b.setValue(val)
+        b.setPrefix(t + ' ')
+        ch.addWidget(b)
+        cus.append(b)
+    cw.setEnabled(False)
+    lay.addRow('Custom axis:', cw)
+    ax.currentIndexChanged.connect(lambda i: cw.setEnabled(ROT_AXES[i] == 'Custom'))
+    ang = QtGui.QDoubleSpinBox()
+    ang.setRange(-36000, 36000)
+    ang.setDecimals(3)
+    ang.setValue(90.0)
+    ang.setSuffix(' deg')
+    ang.setToolTip('Any degree. Minus turns the other way.')
+    lay.addRow('Angle:', ang)
+    pw = QtGui.QWidget()
+    ph = QtGui.QHBoxLayout(pw)
+    ph.setContentsMargins(0, 0, 0, 0)
+    for v in (5, 15, 30, 45, 90, 180):
+        b = QtGui.QPushButton(str(v))
+        b.setMaximumWidth(40)
+        b.clicked.connect(lambda checked=False, v=v: ang.setValue(v))
+        ph.addWidget(b)
+    lay.addRow('Quick:', pw)
+    ab = QtGui.QComboBox()
+    ab.addItems(['Each piece about its own centre', 'All together about their common centre'])
+    lay.addRow('Turn about:', ab)
+    bw = QtGui.QWidget()
+    bh = QtGui.QHBoxLayout(bw)
+    bh.setContentsMargins(0, 0, 0, 0)
+    bt = {}
+    for t in ('Turn', 'Turn back', 'Reset', 'Close'):
+        bt[t] = QtGui.QPushButton(t)
+        bh.addWidget(bt[t])
+    lay.addRow(bw)
+    bt['Turn'].setToolTip('Turn by the angle (click again to keep turning)')
+    bt['Turn back'].setToolTip('Turn the other way by the angle')
+    bt['Reset'].setToolTip('Put the pieces back where they were cut (no move, no turn)')
+
+    def targets():
+        grp = _current_section() or g
+        if grp is None or grp.Document is None:
+            raise RuntimeError('the 3D Section is gone.')
+        ps = pieces(grp)
+        if who.currentIndex() == 1:
+            return grp, ps
+        sel = [o for o in Gui.Selection.getSelection() if o in ps]
+        if not sel:
+            raise RuntimeError('click one or more pieces first (Ctrl+click for more), or choose "All pieces".')
+        return grp, sel
+
+    def turn(sign):
+        try:
+            grp, objs = targets()
+            d, up, right = _view_axes()
+            axis = axis_vector(ax.currentText(), d, up, right, [b.value() for b in cus])
+            grp.Document.openTransaction('Rotate pieces')
+            rotate_pieces(grp, objs, axis, sign * ang.value(), 'piece' if ab.currentIndex() == 0 else 'all')
+            grp.Document.commitTransaction()
+        except Exception as e:
+            LC.info('Rotate Pieces', str(e))
+
+    def reset():
+        try:
+            grp, objs = targets()
+            grp.Document.openTransaction('Reset pieces')
+            reset_pieces(grp, objs)
+            grp.Document.commitTransaction()
+        except Exception as e:
+            LC.info('Rotate Pieces', str(e))
+    bt['Turn'].clicked.connect(lambda: turn(1))
+    bt['Turn back'].clicked.connect(lambda: turn(-1))
+    bt['Reset'].clicked.connect(reset)
+    bt['Close'].clicked.connect(dlg.close)
+    bt['Turn'].setDefault(True)
+    _bar['rot'] = dlg
+    dlg.show()
+
+
 def snap_bar():
     """The Section bar: snaps, drawing buttons and piece buttons. Built once."""
     from PySide import QtGui, QtCore
@@ -736,6 +911,7 @@ def snap_bar():
     tb.addSeparator()
     for txt, tip, fn in (('Edit Lines', 'Open the lines of this cut again (add / insert corners), Finish re-cuts', _do_edit),
                          ('Move Piece', 'Click a piece, then this: drag it anywhere', _do_move),
+                         ('Rotate Pieces', 'Turn pieces about any axis by any degree (screen, X, Y, Z or your own)', _do_rotate),
                          ('Spread', 'Move the pieces apart to see inside', _do_spread),
                          ('Undo Section', 'Remove the cut, show the full part again', _do_undo),
                          ('Keep Pieces', 'Keep the pieces as fixed parts in this file', _do_keep),
@@ -1170,7 +1346,7 @@ class Drawer:
                 Gui.SendMsgToActiveView('ViewFit')
             except Exception:
                 pass
-            LC.info('3D Section', 'Done. On the Section bar: Move Piece, Spread, Undo Section, Keep Pieces, Pieces to New File.')
+            LC.info('3D Section', 'Done. On the Section bar: Move Piece, Rotate Pieces, Spread, Undo Section, Keep Pieces, Pieces to New File.')
         except Exception as e:
             LC.fail('3D Section', e)
 

@@ -16,6 +16,10 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r12 (7 Dec 2026)  - add-on update: FreeCAD-Lite-Addon.zip, run Install-Lite-Addon.bat
+- 3D Section: Rotate Pieces on the Section bar. Turn the selected pieces (or all) about the screen axes, X, Y, Z or your own axis,
+  by any degree (minus = other way). Each piece about its own centre, or all together. Turn back, Reset, Ctrl+Z undo
+
 1.1.4-r11 (7 Dec 2026)
 - 3D Section snaps work on EVERY edge of the model (also edges behind faces), not only the face under the mouse
 - Several snaps near the mouse: press N or Tab (or Next Snap) to step to the one you want; the snapped edge lights up blue
