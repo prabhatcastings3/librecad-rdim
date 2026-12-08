@@ -182,7 +182,7 @@ def pattern(objs, doc, material='Cast iron', shrink=None, allowance=0.0, draft=0
             face = face.Faces[0]
     c = face.BoundBox.Center
     face = face.transformGeometry(_scale_about(c, k))
-    if face.ShapeType != 'Face' and face.Faces:
+    if face.Faces:
         face = face.Faces[0]
     prof = doc.addObject('Part::Feature', 'Pattern')
     prof.Shape = face

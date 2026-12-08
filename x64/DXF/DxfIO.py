@@ -386,9 +386,11 @@ def refresh_dxf_on_pages(path=None, force=False):
     """Re-read DXF files shown on pages when the file changed. Returns how many were refreshed."""
     n = 0
     for doc in list(App.listDocuments().values()):
-        for g in list(doc.Objects):
-            f = getattr(g, 'DxfFile', '')
-            if not f or not g.TypeId.startswith('App::DocumentObjectGroup') or not os.path.isfile(f):
+        groups = [g for g in doc.Objects if g.TypeId.startswith('App::DocumentObjectGroup')
+                  and getattr(g, 'DxfFile', '')]
+        for g in groups:
+            f = g.DxfFile
+            if not os.path.isfile(f):
                 continue
             if path and os.path.normcase(os.path.abspath(f)) != os.path.normcase(os.path.abspath(path)):
                 continue
