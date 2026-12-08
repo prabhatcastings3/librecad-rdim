@@ -16,6 +16,18 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r21 (8 Dec 2026)  - add-on update (or Check for Update)
+  New Shape Maker button on the Lite toolbar (next to Fillet, Chamfer):
+  - Turned Profile: select a closed half profile (+ axis line, + block or part).
+    It is turned around the axis and cut from / added to / kept common with the
+    part, or with a new block (width, below and above the axis).
+  - Taper Face: click faces, type an angle. Base face = bottom unless you pick one.
+  - Curve Blend: click two faces (or the edge between them): round join.
+    Too big a radius shows the largest one that fits. Smooth = largest that fits.
+  - Profile Loft: start shape + end shape (+ any between): solid between them.
+  - 2 or 3 Views to 3D: optional third (side) view.
+  Every tool shows a live preview; values stay editable in the tree.
+
 1.1.4-r20 (8 Dec 2026)  - add-on update (or Check for Update)
   Fixes found while recording the tutorial video on real FreeCAD:
   - DXF to Sketch, Open DXF, Page to DXF, DXF on Page: no more FreeCAD import

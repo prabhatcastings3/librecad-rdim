@@ -117,13 +117,13 @@ def run():
                 _og.GetString("Name", "") in ("Lite", "Lite Drawing"):
             _wipe(_og)
             _tbs.RemGroup(_old)
-    _QS = ("TechDraw_LiteSection", "TechDraw_LiteView", "Part_LiteTwoView", "Part_Lite3DSection")
+    _QS = ("TechDraw_LiteSection", "TechDraw_LiteView", "Part_LiteTwoView", "Part_Lite3DSection", "Part_LiteShapeMaker")
     for _key, _name, _groups in (
             ("Custom_Lite", "Lite", (
                 ("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
                 ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Hole",
                  "PartDesign_Revolution", "PartDesign_Groove"),
-                ("PartDesign_Fillet", "PartDesign_Chamfer"),
+                ("PartDesign_Fillet", "PartDesign_Chamfer", "Part_LiteShapeMaker"),
                 ("PartDesign_Mirrored", "PartDesign_LinearPattern", "PartDesign_PolarPattern",
                  "PartDesign_Plane"),
                 ("Std_Measure", "Part_Lite3DSection", "TechDraw_LiteSection"))),

@@ -721,5 +721,89 @@ except Exception as e:
     traceback.print_exc()
     check('section face r14', False, e)
 
+# ---------- r21 Shape Maker ----------
+try:
+    import math
+    import ShapeMaker as SM
+    sd = App.newDocument('shape')
+    # half profile in the XZ plane, axis along X at z=40, ribs on the top
+    pts = [V(0, 0, 40), V(100, 0, 40), V(100, 0, 52)]
+    x = 100.0
+    for k in range(5):
+        pts += [V(x - 8, 0, 52), V(x - 10, 0, 58), V(x - 18, 0, 58), V(x - 20, 0, 52)]
+        x -= 20
+    pts[-1] = V(0, 0, 52)
+    pts.append(V(0, 0, 40))
+    prof = sd.addObject('Part::Feature', 'HalfProfile')
+    prof.Shape = Part.Face(Part.makePolygon(pts))
+    res, rep = SM.turned(sd, prof, 'Longest straight edge', None, 360, None, 'Add to it',
+                         40.0, 25.0, 0.0, False)
+    sd.recompute()
+    bb = res.Shape.BoundBox
+    check('r21 turned + block add', res.Shape.isValid() and abs(bb.XLength - 100) < 0.01 and bb.ZMax > 57.9
+          and abs(bb.ZMin - 15) < 0.01, rep)
+    try:
+        SM.turned(sd, prof, 'Y axis', None, 360, None, 'Add to it', 0, 0, 0, False)
+        check('r21 turned axis off plane refused', False)
+    except SM.UserError as e:
+        check('r21 turned axis off plane refused', 'plane' in str(e), e)
+    # taper the two long sides of a block
+    blk = sd.addObject('Part::Box', 'Blk')
+    blk.Length, blk.Width, blk.Height = 80, 40, 30
+    sd.recompute()
+    sides = ['Face%d' % (i + 1) for i, f in enumerate(blk.Shape.Faces)
+             if abs(abs(f.normalAt(0, 0).y) - 1) < 1e-6]
+    base = SM.auto_neutral(blk.Shape, sides)
+    check('r21 taper auto base = bottom', abs(blk.Shape.getElement(base).CenterOfMass.z) < 1e-6, base)
+    dr, rep = SM.taper(sd, blk, sides, 5.0)
+    v0 = 80 * 40 * 30.0
+    check('r21 taper 5 deg', dr.Shape.isValid() and abs(dr.Shape.Volume - v0) > 100, '%s %.0f' % (rep, dr.Shape.Volume))
+    # blend: two faces that meet
+    blk2 = sd.addObject('Part::Box', 'Blk2')
+    blk2.Length, blk2.Width, blk2.Height = 50, 30, 20
+    blk2.Placement.Base = V(200, 0, 0)
+    sd.recompute()
+    fz = [i for i, f in enumerate(blk2.Shape.Faces) if abs(f.normalAt(0, 0).z - 1) < 1e-6][0]
+    fx = [i for i, f in enumerate(blk2.Shape.Faces) if abs(f.normalAt(0, 0).x - 1) < 1e-6][0]
+    two = ['Face%d' % (fz + 1), 'Face%d' % (fx + 1)]
+    check('r21 shared edge found', len(SM.shared_edges(blk2.Shape, two)) == 1)
+    try:
+        SM.blend(sd, blk2, two, 50.0)
+        check('r21 blend too big refused', False)
+    except SM.UserError as e:
+        check('r21 blend too big refused', 'Max' in str(e), e)
+    fl, rep = SM.blend(sd, blk2, two, 4.0)
+    check('r21 blend r4', fl.Shape.isValid() and fl.Shape.Volume < 50 * 30 * 20 - 1, rep)
+    # blend on the tapered body (feature of a Body)
+    tf = [n for n in ('Face%d' % (i + 1) for i in range(len(dr.Shape.Faces)))]
+    top = [n for n in tf if abs(dr.Shape.getElement(n).normalAt(0, 0).z - 1) < 1e-6][0]
+    side = [n for n in tf if abs(dr.Shape.getElement(n).normalAt(0, 0).y) > 0.9][0]
+    fl2, rep2 = SM.blend(sd, dr, [top, side], 0, True)
+    check('r21 smooth blend on taper', fl2.Shape.isValid(), rep2)
+    # loft rectangle -> circle
+    r1 = sd.addObject('Part::Feature', 'Start')
+    r1.Shape = Part.makePolygon([V(300, 0, 0), V(340, 0, 0), V(340, 30, 0), V(300, 30, 0), V(300, 0, 0)])
+    c1 = sd.addObject('Part::Feature', 'End')
+    c1.Shape = Part.Wire(Part.makeCircle(10, V(320, 15, 40)))
+    lf, rep = SM.loft(sd, [r1, c1])
+    check('r21 loft rect to circle', lf.Shape.isValid() and lf.Shape.Volume > 1000, rep)
+    # 3 views to 3D: block 100 x 60 x 40, hole seen in top view, slot seen in side view
+    import TwoViewTo3D as TV
+    def feat(name, shp):
+        o = sd.addObject('Part::Feature', name)
+        o.Shape = shp
+        return o
+    rect = lambda w, h: Part.makePolygon([V(0, 0, 0), V(w, 0, 0), V(w, h, 0), V(0, h, 0), V(0, 0, 0)])
+    fr = feat('VFront', rect(100, 40).fuse(Part.makePolygon([V(45, 0, 0), V(45, 40, 0)])).fuse(
+        Part.makePolygon([V(55, 0, 0), V(55, 40, 0)])))
+    tp = feat('VTop', rect(100, 60).fuse(Part.Wire(Part.makeCircle(5, V(50, 30, 0)))))
+    sv = feat('VSide', rect(60, 40))
+    m3, rep3 = TV.build(sd, fr, 'Front', tp, 'Top', False, False, 'through', sv, 'Left side', False)
+    vol = 100 * 60 * 40 - math.pi * 25 * 40
+    check('r21 3 views to 3D', abs(m3.Shape.Volume - vol) < 0.01 * vol, '%.0f vs %.0f %s' % (m3.Shape.Volume, vol, rep3))
+except Exception as e:
+    traceback.print_exc()
+    check('shape maker r21', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

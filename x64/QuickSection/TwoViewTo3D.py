@@ -356,36 +356,51 @@ def _evidence(island, A, B, tol):
     return (lo, hi), on_outline
 
 
-def build(doc, o1, v1, o2, v2, mirror2=False, body=True, no_lines='through'):
-    if v1 == v2:
-        raise RuntimeError('Pick two different views (for example Front and Top).')
+def build(doc, o1, v1, o2, v2, mirror2=False, body=True, no_lines='through', o3=None, v3=None, mirror3=False):
+    if v1 == v2 or (o3 is not None and v3 in (v1, v2)):
+        raise RuntimeError('Pick different views (for example Front, Top and Side).')
     A = View(o1, v1, False)
     B = View(o2, v2, mirror2)
-    if A.dax == B.dax:
-        raise RuntimeError('Left side and Right side look the same way. Use Front + Top or Front + Side.')
+    VS = [A, B]
+    if o3 is not None:
+        VS.append(View(o3, v3, mirror3))
+    if len(set(X.dax for X in VS)) != len(VS):
+        raise RuntimeError('Left side and Right side look the same way. Use Front + Top + one Side.')
     report = []
-    # width check on the shared axis
-    s = [i for i in range(3) if i not in (A.dax, B.dax)][0]
-    ba, bb_ = _bb(A.outline), _bb(B.outline)
-    la = (ba.XLength, ba.YLength, ba.ZLength)[s]
-    lb = (bb_.XLength, bb_.YLength, bb_.ZLength)[s]
-    if abs(la - lb) > 0.03 * max(la, lb):
-        report.append('WARNING: the views do not match in size (%.1f vs %.1f mm). Check the scale and the view types.' % (la, lb))
-    size = max(ba.DiagonalLength, bb_.DiagonalLength)
+    # width check on the shared axis of each pair
+    for i in range(len(VS)):
+        for j in range(i + 1, len(VS)):
+            P, Q = VS[i], VS[j]
+            s = [k for k in range(3) if k not in (P.dax, Q.dax)][0]
+            bp, bq = _bb(P.outline), _bb(Q.outline)
+            lp = (bp.XLength, bp.YLength, bp.ZLength)[s]
+            lq = (bq.XLength, bq.YLength, bq.ZLength)[s]
+            if abs(lp - lq) > 0.03 * max(lp, lq):
+                report.append('WARNING: %s and %s do not match in size (%.1f vs %.1f mm). Check the scale and the view types.'
+                              % (P.vtype, Q.vtype, lp, lq))
+    size = max(_bb(X.outline).DiagonalLength for X in VS)
     L = size * 3 + 10
     tol = max(0.2, size * 0.004)
-    res = _prism(A.outline, A.d, -L / 2.0, L / 2.0).common(_prism(B.outline, B.d, -L / 2.0, L / 2.0))
+    res = None
+    for X in VS:
+        pr = _prism(X.outline, X.d, -L / 2.0, L / 2.0)
+        res = pr if res is None else res.common(pr)
     if res.isNull() or res.Volume < 1e-6:
-        raise RuntimeError('The two views do not overlap. Check the view types (Front / Top / Side) or tick Mirror.')
+        raise RuntimeError('The views do not overlap. Check the view types (Front / Top / Side) or tick Mirror.')
     sb = res.BoundBox
     ext = {0: (sb.XMin, sb.XMax), 1: (sb.YMin, sb.YMax), 2: (sb.ZMin, sb.ZMax)}
     n_through = n_blind = n_boss = n_guess = n_skip = 0
     cuts = []
     bosses = {}
-    for X, Y in ((A, B), (B, A)):
+    for X in VS:
         lo_all, hi_all = ext[X.dax]
         for isl in X.islands:
-            ev = _evidence(isl, X, Y, tol)
+            ev = None
+            for Y in VS:
+                if Y is not X:
+                    ev = _evidence(isl, X, Y, tol)
+                    if ev is not None:
+                        break
             if ev is None:
                 if no_lines == 'through':
                     cuts.append(_prism(isl, X.d, lo_all - 1, hi_all + 1))
@@ -445,13 +460,16 @@ def build(doc, o1, v1, o2, v2, mirror2=False, body=True, no_lines='through'):
         report.append('%d hole(s) had no lines in the other view: made THROUGH. Check them.' % n_guess)
     if n_skip:
         report.append('%d closed loop(s) had no lines in the other view: left solid.' % n_skip)
-    if A.reg.skipped + B.reg.skipped:
-        report.append('%d small loose loop(s) outside the outline ignored (text, symbols).' % (A.reg.skipped + B.reg.skipped))
+    nsk = sum(X.reg.skipped for X in VS)
+    if nsk:
+        report.append('%d small loose loop(s) outside the outline ignored (text, symbols).' % nsk)
 
-    doc.openTransaction('2 Views to 3D')
+    doc.openTransaction('Views to 3D')
     feat = doc.addObject('Part::Feature', 'Model3D')
     feat.Shape = res
-    for o in (o1, o2):
+    for o in (o1, o2, o3):
+        if o is None:
+            continue
         try:
             o.ViewObject.Visibility = False
         except Exception:
@@ -493,9 +511,9 @@ class Dlg(QtGui.QDialog):
     def __init__(self, doc):
         QtGui.QDialog.__init__(self, _mw())
         self.doc = doc
-        self.setWindowTitle('2 Views to 3D')
+        self.setWindowTitle('2 or 3 Views to 3D')
         lay = QtGui.QVBoxLayout(self)
-        lay.addWidget(QtGui.QLabel('Pick two views of the same part (PDF, DXF or sketch).\n'
+        lay.addWidget(QtGui.QLabel('Pick two or three views of the same part (PDF, DXF or sketch).\n'
                                    'Each view needs a closed outer outline. Holes inside are found by themselves.'))
         pl = QtGui.QHBoxLayout()
         pb = QtGui.QPushButton('Load PDF (all views)...')
@@ -520,8 +538,8 @@ class Dlg(QtGui.QDialog):
         lay.addLayout(pa)
         g = QtGui.QGridLayout()
         self.obj, self.typ = [], []
-        for i, default in enumerate(('Front', 'Top')):
-            g.addWidget(QtGui.QLabel('View %d' % (i + 1)), i, 0)
+        for i, default in enumerate(('Front', 'Top', 'Left side')):
+            g.addWidget(QtGui.QLabel('View %d' % (i + 1) if i < 2 else 'View 3 (optional)'), i, 0)
             c = QtGui.QComboBox()
             c.setMinimumWidth(260)
             g.addWidget(c, i, 1)
@@ -537,6 +555,8 @@ class Dlg(QtGui.QDialog):
         lay.addLayout(g)
         self.flip = QtGui.QCheckBox('Mirror view 2 (only if holes come out on the wrong side)')
         lay.addWidget(self.flip)
+        self.flip3 = QtGui.QCheckBox('Mirror view 3')
+        lay.addWidget(self.flip3)
         hl = QtGui.QHBoxLayout()
         hl.addWidget(QtGui.QLabel('Hole with no lines in the other view:'))
         self.nolines = QtGui.QComboBox()
@@ -553,7 +573,7 @@ class Dlg(QtGui.QDialog):
         lay.addWidget(bb)
         self.fill()
         sel = [o for o in Gui.Selection.getSelection() if _usable(o)]
-        for i, o in enumerate(sel[:2]):
+        for i, o in enumerate(sel[:3]):
             self.obj[i].setCurrentText(o.Label)
 
     def fill(self):
@@ -561,10 +581,12 @@ class Dlg(QtGui.QDialog):
         for k, c in enumerate(self.obj):
             cur = c.currentText()
             c.clear()
+            if k == 2:
+                c.addItem('(none)')
             c.addItems([o.Label for o in self.items])
             if cur:
                 c.setCurrentText(cur)
-            elif len(self.items) > k:
+            elif k < 2 and len(self.items) > k:
                 c.setCurrentIndex(k)
 
     def dxf(self, k):
@@ -609,7 +631,7 @@ class Dlg(QtGui.QDialog):
         QtGui.QMessageBox.information(self, '2 Views to 3D', msg)
 
     def get(self, k):
-        i = self.obj[k].currentIndex()
+        i = self.obj[k].currentIndex() - (1 if k == 2 else 0)
         return self.items[i] if 0 <= i < len(self.items) else None
 
 
@@ -624,8 +646,12 @@ def run():
         LC.info('2 Views to 3D', 'Pick two different views (PDF view, DXF or sketch).')
         return
     try:
+        o3 = d.get(2)
+        if o3 in (o1, o2):
+            o3 = None
         feat, report = build(doc, o1, d.typ[0].currentText(), o2, d.typ[1].currentText(), d.flip.isChecked(),
-                             d.body.isChecked(), 'through' if d.nolines.currentIndex() == 0 else 'skip')
+                             d.body.isChecked(), 'through' if d.nolines.currentIndex() == 0 else 'skip',
+                             o3, d.typ[2].currentText(), d.flip3.isChecked())
     except Exception as e:
         try:
             doc.abortTransaction()

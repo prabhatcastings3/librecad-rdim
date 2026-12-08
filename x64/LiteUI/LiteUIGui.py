@@ -75,7 +75,7 @@ def _main_window():
 
 _LITE_GROUPS = (("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
     ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Hole", "PartDesign_Revolution", "PartDesign_Groove"),
-    ("PartDesign_Fillet", "PartDesign_Chamfer"),
+    ("PartDesign_Fillet", "PartDesign_Chamfer", "Part_LiteShapeMaker"),
     ("PartDesign_Mirrored", "PartDesign_LinearPattern", "PartDesign_PolarPattern", "PartDesign_Plane"),
     ("Std_Measure", "Part_Lite3DSection", "TechDraw_LiteSection", "DXF_Links"),
     ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_LiteView",
@@ -306,7 +306,7 @@ def _version_label(mw):
 def _self_test():
     """Check the Lite tools can load; problems go to user\\Lite-log.txt and a status message."""
     bad = []
-    for mod in ("LiteCommon", "Planar", "PdfVector", "TwoViewTo3D", "SectionWizard", "QuickSectionTool"):
+    for mod in ("LiteCommon", "Planar", "PdfVector", "TwoViewTo3D", "SectionWizard", "QuickSectionTool", "ShapeMaker"):
         try:
             __import__(mod)
         except Exception as e:

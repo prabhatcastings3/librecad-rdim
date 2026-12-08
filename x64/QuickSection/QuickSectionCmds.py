@@ -88,8 +88,8 @@ Gui.addCommand('TechDraw_LiteSection', LiteSectionCmd())
 class TwoViewCmd:
     def GetResources(self):
         return {'Pixmap': os.path.join(_HERE, 'twoview.svg'),
-                'MenuText': '2 Views to 3D',
-                'ToolTip': '2 Views to 3D: pick front + top (or side) as PDF, DXF or sketch, get a 3D solid'}
+                'MenuText': '2 or 3 Views to 3D',
+                'ToolTip': '2 Views to 3D: pick front + top (+ side) as PDF, DXF or sketch, get a 3D solid'}
 
     def IsActive(self):
         return True
@@ -143,3 +143,31 @@ class LiteViewCmd:
 
 
 Gui.addCommand('TechDraw_LiteView', LiteViewCmd())
+
+
+class _SMCmd:
+    def __init__(self, fn, text, tip, icon='Part_Revolve'):
+        self.fn, self.text, self.tip, self.icon = fn, text, tip, icon
+
+    def GetResources(self):
+        return {'Pixmap': self.icon, 'MenuText': self.text, 'ToolTip': self.tip}
+
+    def IsActive(self):
+        return True
+
+    def Activated(self):
+        import ShapeMaker
+        ShapeMaker.guard(self.text, getattr(ShapeMaker, self.fn))
+
+
+Gui.addCommand('Part_LiteShapeMaker', _SMCmd('menu', 'Shape Maker',
+               'Shape Maker: Turned Profile, Taper Face, Curve Blend, Profile Loft, 2 or 3 Views to 3D',
+               os.path.join(_HERE, 'shapemaker.svg')))
+Gui.addCommand('Part_LiteTurned', _SMCmd('run_turned', 'Turned Profile',
+               'Turned Profile: select a half profile (+ axis line, + block or part), get the turned shape', 'Part_Revolve'))
+Gui.addCommand('Part_LiteTaper', _SMCmd('run_taper', 'Taper Face',
+               'Taper Face: click faces on the part, type an angle', 'PartDesign_Draft'))
+Gui.addCommand('Part_LiteBlend', _SMCmd('run_blend', 'Curve Blend',
+               'Curve Blend: click two faces (or the edge between them), join them with a round', 'PartDesign_Fillet'))
+Gui.addCommand('Part_LiteLoft', _SMCmd('run_loft', 'Profile Loft',
+               'Profile Loft: click a start shape and an end shape, get the solid between them', 'Part_Loft'))
