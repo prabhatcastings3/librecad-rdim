@@ -192,13 +192,21 @@ def pattern(objs, doc, material='Cast iron', shrink=None, allowance=0.0, draft=0
     solid = None
     if depth and depth > 0:
         n = face.normalAt(0, 0)
-        solid = doc.addObject('Part::Extrusion', 'PatternBlock')
-        solid.Base = prof
-        solid.DirMode = 'Custom'
-        solid.Dir = n
-        solid.LengthFwd = float(depth)
-        solid.Solid = True
-        solid.TaperAngle = -abs(float(draft))
+        shape = None
+        if draft:
+            try:
+                shape = _draft_block(face, n, float(depth), float(draft))
+            except Exception as e:
+                App.Console.PrintWarning('Pattern block with draft: %s - made straight instead\n' % e)
+        if shape is None:
+            shape = face.extrude(n * float(depth))
+        solid = doc.addObject('Part::Feature', 'PatternBlock')
+        solid.Shape = shape
+        _pattern_props(solid, material, shrink, allowance, draft)
+        try:
+            put_on_layer([solid], doc, 'Pattern')
+        except Exception:
+            pass
         if App.GuiUp:
             try:
                 prof.ViewObject.Visibility = False
@@ -206,6 +214,30 @@ def pattern(objs, doc, material='Cast iron', shrink=None, allowance=0.0, draft=0
                 pass
     doc.recompute()
     return prof, solid
+
+
+def _draft_block(face, n, depth, draft):
+    """Pattern block with draft: the top is smaller by depth x tan(draft) all round, holes grow.
+    Built by lofting each loop (Part Extrude with taper fails on profiles with holes)."""
+    d = depth * math.tan(math.radians(abs(draft)))
+    top = face.copy()
+    top.translate(n * depth)
+    if d > 1e-6:
+        top = top.makeOffset2D(-d, join=2, fill=False, openResult=False, intersection=False)
+        top = top.Faces[0] if top.Faces else None
+    if top is None or top.isNull() or len(top.Wires) != len(face.Wires):
+        raise RuntimeError('draft too big for this profile')
+    sol = Part.makeLoft([face.OuterWire, top.OuterWire], True, True)
+    tin = [w for w in top.Wires if not w.isSame(top.OuterWire)]
+    for w in face.Wires:
+        if w.isSame(face.OuterWire):
+            continue
+        c = w.BoundBox.Center + n * depth
+        m = min(tin, key=lambda t: (t.BoundBox.Center - c).Length)
+        sol = sol.cut(Part.makeLoft([w, m], True, True))
+    if not sol.Solids:
+        raise RuntimeError('no solid')
+    return sol.Solids[0]
 
 
 def _scaled(sh, k):

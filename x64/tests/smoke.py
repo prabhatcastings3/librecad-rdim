@@ -495,6 +495,18 @@ def _t_layers_check_sketch():
     check('r19 pattern = allowance + shrink', abs(bb.XLength - exp) < 1e-3, (bb.XLength, exp))
     check('r19 pattern block with draft', blk is not None and blk.Shape.Solids and blk.Shape.BoundBox.ZLength > 39
           and blk.Shape.Volume < bb.XLength * bb.YLength * 40, blk.Shape.Volume if blk else None)
+    wb = w.Shape.BoundBox
+    hc = d.addObject('Part::Feature', 'PatHole')
+    hc.Shape = Part.Wire([Part.makeCircle(5, App.Vector(wb.Center.x, wb.Center.y, wb.ZMin))])
+    d.recompute()
+    try:
+        prof2, blk2 = DxfShop.pattern([w, hc], d, 'Cast iron', None, 3.0, 1.5, 40.0)
+        ok2 = blk2 is not None and blk2.Shape.Solids and blk2.Shape.BoundBox.ZLength > 39 \
+            and blk2.Shape.Volume < blk.Shape.Volume - 100 and len(prof2.Shape.Wires) == 2
+        info2 = (blk2.Shape.Volume, blk.Shape.Volume)
+    except Exception as e:
+        ok2, info2 = False, str(e)
+    check('r20 pattern block with draft and a hole', ok2, info2)
     out = os.path.join(_T, 'r19sk.dxf')
     DxfIO.sketch_to_dxf(sk, out)
     check('r19 sketch to DXF', os.path.getsize(out) > 300, os.path.getsize(out))
