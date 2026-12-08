@@ -16,6 +16,13 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r20 (8 Dec 2026)  - add-on update (or Check for Update)
+  Fixes found while recording the tutorial video on real FreeCAD:
+  - DXF to Sketch, Open DXF, Page to DXF, DXF on Page: no more FreeCAD import
+    pop-up; DXF lines always come in as editable lines.
+  - Pattern Maker: profiles with holes now make the tapered pattern block
+    (lines and circles stay exact when scaled for shrinkage).
+
 1.1.4-r19 (8 Dec 2026)  - add-on update (or Check for Update)
 DXF workbench made easy:
 - One DXF toolbar with drop-downs: File, Draw, Modify, Annotate, Layers, To Sketch, Profile Check, Shop, Links.

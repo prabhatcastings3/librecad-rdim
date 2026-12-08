@@ -59,7 +59,12 @@ def _load_dxf(doc, path):
     err = None
     try:
         import importDXF
-        importDXF.insert(path, doc.Name)
+        try:
+            import DxfIO
+            with DxfIO._quiet_import(draft=False):
+                importDXF.insert(path, doc.Name)
+        except ImportError:
+            importDXF.insert(path, doc.Name)
     except Exception as e:
         err = e
         try:

@@ -168,8 +168,7 @@ def pattern(objs, doc, material='Cast iron', shrink=None, allowance=0.0, draft=0
         sh = solids[0].Shape.copy()
         if allowance > 0:
             sh = sh.makeOffsetShape(float(allowance), 1e-3, join=0, fill=False)
-        c = sh.BoundBox.Center
-        sh = sh.transformGeometry(_scale_about(c, k))
+        sh = _scaled(sh, k)
         p = doc.addObject('Part::Feature', 'Pattern3D')
         p.Shape = sh
         _pattern_props(p, material, shrink, allowance, draft)
@@ -180,8 +179,7 @@ def pattern(objs, doc, material='Cast iron', shrink=None, allowance=0.0, draft=0
         face = face.makeOffset2D(float(allowance), join=2, fill=False, openResult=False, intersection=False)
         if face.Faces:
             face = face.Faces[0]
-    c = face.BoundBox.Center
-    face = face.transformGeometry(_scale_about(c, k))
+    face = _scaled(face, k)
     if face.Faces:
         face = face.Faces[0]
     prof = doc.addObject('Part::Feature', 'Pattern')
@@ -208,6 +206,18 @@ def pattern(objs, doc, material='Cast iron', shrink=None, allowance=0.0, draft=0
                 pass
     doc.recompute()
     return prof, solid
+
+
+def _scaled(sh, k):
+    """Uniform scale about the shape's centre. Shape.scale keeps lines, arcs and circles as they are
+    (transformGeometry turns them into B-splines, which broke the tapered pattern block)."""
+    c = sh.BoundBox.Center
+    out = sh.copy()
+    try:
+        out.scale(k, c)
+        return out
+    except Exception:
+        return sh.transformGeometry(_scale_about(c, k))
 
 
 def _scale_about(c, k):

@@ -563,6 +563,7 @@ def sc_holes():
             for s in type_line(t):
                 yield s
         finish_cmd()
+        yield 0.6
     d.recompute()
     circles = [o for o in d.Objects if o.Name not in before and hasattr(o, 'Shape') and o.Shape.Edges]
     if len(circles) < 4:
@@ -735,6 +736,8 @@ def sc_cut():
             yield s
     finish_cmd()
     d.recompute()
+    yield 1.0
+    d.recompute()
     new = [o for o in d.Objects if o.Name not in before and hasattr(o, 'Shape') and o.Shape.Edges]
     if not new:
         import Draft
@@ -743,20 +746,27 @@ def sc_cut():
         d.recompute()
         log('cut line by script')
     line = new[-1]
-    if not line.isValid() or line.Shape.isNull():
+    try:
+        bad = (not line.isValid()) or line.Shape.isNull()
+    except Exception:
+        bad = True
+    if bad:
         import Draft
         log('cut line invalid, script line')
         App.setActiveDocument(d.Name)
         line = Draft.make_wire([V(-10, 40, 30), V(40, 40, 30), V(40, 60, 30), V(130, 60, 30)])
         d.recompute()
     yield 1.0
-    part = S['body'] if S['body'].isValid() else S['body'].Tip
+    try:
+        part = S['body'] if S['body'].isValid() else S['body'].Tip
+    except Exception:
+        part = [o for o in d.Objects if o.TypeId == 'PartDesign::Body'][0]
     Gui.Selection.clearSelection()
     for o in (part, line):
         try:
             Gui.Selection.addSelection(o)
         except Exception as e:
-            log('select', o.Name, e)
+            log('select failed', e)
     yield 1.0
     Gui.runCommand('DXF_CutFromDxf')
     yield 3.0

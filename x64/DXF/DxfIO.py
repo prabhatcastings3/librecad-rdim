@@ -77,8 +77,36 @@ def new_drawing(name='Drawing'):
 
 def open_dxf(path):
     import importDXF
-    importDXF.open(path)
+    with _quiet_import():
+        importDXF.open(path)
     return App.ActiveDocument
+
+
+class _quiet_import:
+    """FreeCAD 1.1 asks how to import every DXF (a dialog). Lite always wants editable Draft lines,
+    so skip the dialog and use Draft mode for our own imports; the user's settings come back after."""
+    KEYS = ('dxfShowDialog', 'dxfImportAsDraft', 'dxfImportAsPrimitives', 'dxfImportAsShapes', 'dxfImportAsFused')
+
+    def __init__(self, draft=True):
+        self.draft = draft
+
+    def __enter__(self):
+        g = App.ParamGet("User parameter:BaseApp/Preferences/Mod/Draft")
+        self.old = dict((k, g.GetBool(k, k == 'dxfShowDialog')) for k in self.KEYS)
+        self.mode = g.GetInt("DxfImportMode", 2)
+        g.SetBool('dxfShowDialog', False)
+        if self.draft:
+            for k in self.KEYS[1:]:
+                g.SetBool(k, k == 'dxfImportAsDraft')
+            g.SetInt("DxfImportMode", 0)
+        return self
+
+    def __exit__(self, *a):
+        g = App.ParamGet("User parameter:BaseApp/Preferences/Mod/Draft")
+        for k, v in self.old.items():
+            g.SetBool(k, v)
+        g.SetInt("DxfImportMode", self.mode)
+        return False
 
 
 def insert_dxf(path, doc, group=None):
@@ -86,7 +114,8 @@ def insert_dxf(path, doc, group=None):
     import importDXF
     use_doc(doc)
     before = set(o.Name for o in doc.Objects)
-    importDXF.insert(path, doc.Name)
+    with _quiet_import():
+        importDXF.insert(path, doc.Name)
     doc.recompute()
     new = [o for o in doc.Objects if o.Name not in before]
     if group is not None:
