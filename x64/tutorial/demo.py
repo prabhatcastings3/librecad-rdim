@@ -466,8 +466,6 @@ def sc_pattern():
         log('probe pattern objs', [(o.Name, o.TypeId, len(o.Shape.Edges), o.Shape.ShapeType) for o in (S['profile'], S['circle'])])
         f = DxfShop.make_face([S['profile'], S['circle']])
         log('probe face wires', len(f.Wires), f.Area)
-        f2 = f.makeOffset2D(3.0, join=2, fill=False, openResult=False, intersection=False)
-        log('probe offset', f2.ShapeType, len(f2.Faces), len(f2.Wires))
         t = App.newDocument('PatProbe')
         DxfShop.pattern([S['profile'], S['circle']], t, 'Cast iron', None, 3.0, 1.5, 40.0)
         log('probe pattern OK')
