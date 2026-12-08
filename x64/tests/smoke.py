@@ -500,7 +500,7 @@ def _t_layers_check_sketch():
     hc.Shape = Part.Wire([Part.makeCircle(5, App.Vector(wb.Center.x, wb.Center.y, wb.ZMin))])
     d.recompute()
     try:
-        prof2, blk2 = DxfShop.pattern([w, hc], d, 'Cast iron', None, 3.0, 1.5, 40.0)
+        prof2, blk2 = DxfShop.pattern([w, hc], d, 'Cast iron', None, 3.0, 2.0, 40.0)
         ok2 = blk2 is not None and blk2.Shape.Solids and blk2.Shape.BoundBox.ZLength > 39 \
             and blk2.Shape.Volume < blk.Shape.Volume - 100 and len(prof2.Shape.Wires) == 2
         info2 = (blk2.Shape.Volume, blk.Shape.Volume)
