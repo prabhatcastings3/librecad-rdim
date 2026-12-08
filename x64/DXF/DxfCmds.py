@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # LibreCAD-style toolbars -> Draft commands (missing names are skipped, so this works across FreeCAD versions)
 TOOLBARS = [
-    ('DXF File', ['DXF_New', 'DXF_Open', 'DXF_Insert', 'DXF_Save', 'DXF_SaveAs']),
+    ('DXF File', ['DXF_New', 'DXF_Open', 'DXF_Insert', 'DXF_Save', 'DXF_SaveAs', 'DXF_ToSketch']),
     ('DXF Draw', ['Draft_Line', 'Draft_Wire', 'Draft_Rectangle', 'Draft_Circle', 'Draft_Arc', 'Draft_Arc_3Points',
                   'Draft_Ellipse', 'Draft_Polygon', 'Draft_BSpline', 'Draft_Point']),
     ('DXF Modify', ['Draft_Move', 'DXF_Copy', 'Draft_Rotate', 'Draft_Scale', 'Draft_Mirror', 'Draft_Offset',
@@ -108,6 +108,16 @@ def _save(as_new=False):
             pass
 
 
+def _to_sketch():
+    import DxfIO
+    d = _doc()
+    sel = [o for o in Gui.Selection.getSelection() if getattr(o, 'Shape', None) is not None]
+    sk = DxfIO.to_sketch(d, sel or None)
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(sk)
+    _info('To Sketch', 'Made %s. Switch to Part Design and Pad or Pocket it, or double-click it to edit in Sketcher.' % sk.Label)
+
+
 def _copy():
     """LibreCAD Copy = Move with the copy option on."""
     App.ParamGet('User parameter:BaseApp/Preferences/Mod/Draft').SetBool('CopyMode', True)
@@ -120,6 +130,7 @@ OWN = [
     _Cmd('DXF_Insert', 'Insert DXF', 'Insert a DXF file into this drawing', _insert, None, True),
     _Cmd('DXF_Save', 'Save DXF', 'Save the drawing as DXF (same file again after the first time)', _save, None, True),
     _Cmd('DXF_SaveAs', 'Save DXF As', 'Save the drawing as a new DXF file', lambda: _save(True), None, True),
+    _Cmd('DXF_ToSketch', 'To Sketch', 'Turn the chosen objects (or the whole drawing) into a Sketcher sketch', _to_sketch, None, True),
     _Cmd('DXF_Copy', 'Copy', 'Copy objects (Move with copy on)', _copy, None, True),
 ]
 _registered = []

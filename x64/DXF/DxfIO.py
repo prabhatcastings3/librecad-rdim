@@ -57,3 +57,15 @@ def save_dxf(doc, path, objs=None):
         doc.addProperty('App::PropertyFile', 'DxfFile', 'DXF', 'DXF file this drawing saves to')
     doc.DxfFile = path
     return path
+
+
+def to_sketch(doc, objs=None, name='DxfSketch'):
+    """Turn the 2D drawing (or the chosen objects) into one Sketcher sketch with constraints, ready for Pad/Pocket."""
+    import Draft
+    objs = list(objs) if objs else [o for o in drawing_objects(doc) if getattr(o, 'Shape', None) is not None
+                                     and o.Shape.Edges]
+    if not objs:
+        raise RuntimeError('nothing to turn into a sketch: draw something first.')
+    sk = Draft.make_sketch(objs, autoconstraints=True, name=name)
+    doc.recompute()
+    return sk

@@ -428,6 +428,8 @@ try:
         d12.recompute()
         n = len([o for o in d12.Objects if hasattr(o, 'Shape') and not o.Shape.isNull()])
         check('r17 DXF reopens', n >= 3, n)
+        sk = DxfIO.to_sketch(d11)
+        check('r18 drawing to sketch', sk.TypeId == 'Sketcher::SketchObject' and len(sk.Geometry) >= 6, (sk.TypeId, len(sk.Geometry)))
     except Exception as e:
         check('r17 DXF reopens', False, e)
 except Exception as e:

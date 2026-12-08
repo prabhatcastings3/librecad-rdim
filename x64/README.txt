@@ -16,6 +16,10 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r18 (8 Dec 2026)  - add-on update
+- DXF workbench: To Sketch button turns the chosen objects (or the whole drawing) into a Sketcher sketch
+  with constraints, ready for Pad / Pocket in Part Design
+
 1.1.4-r17 (8 Dec 2026)  - add-on update (or press Check for Update at the bottom right)
 - New DXF workbench (workbench list, after TechDraw): LibreCAD style 2D drawing on FreeCAD's own drafting engine
   (already inside Lite, so almost no size added). Toolbars: File (New, Open, Insert, Save, Save As DXF),
