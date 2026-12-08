@@ -1,0 +1,47 @@
+name: Tutorial video (FreeCAD Lite)
+on:
+  push:
+    paths: ['x64/tutorial/**', '.github/workflows/tutorial.yml']
+  workflow_dispatch:
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb ffmpeg espeak-ng libgl1-mesa-dri libglu1-mesa libegl1 libxkbcommon-x11-0 libxcb-cursor0 fonts-dejavu > /dev/null
+          pip install -q edge-tts
+      - name: FreeCAD 1.1.4 + Lite
+        run: |
+          curl -sSL -o fc.AppImage https://github.com/FreeCAD/FreeCAD/releases/download/1.1.4/FreeCAD_1.1.4-Linux-x86_64-py311.AppImage
+          chmod +x fc.AppImage && ./fc.AppImage --appimage-extract > /dev/null
+          cp -r x64/LiteUI x64/QuickSection x64/DXF squashfs-root/usr/Mod/
+          ls squashfs-root/usr/Mod | head -50
+      - name: Voice
+        run: TUT_OUT=$PWD/tut python3 x64/tutorial/make_audio.py
+      - name: Record
+        run: |
+          export TUT_OUT=$PWD/tut TUT_DIR=$PWD/x64/tutorial DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb
+          Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp &
+          sleep 3
+          date +%s.%N > tut/rec_start
+          ffmpeg -y -v error -f x11grab -video_size 1920x1080 -framerate 25 -draw_mouse 0 -i :99 -c:v libx264 -preset ultrafast -crf 18 tut/rec.mkv < /dev/null &
+          FF=$!
+          timeout 1500 ./squashfs-root/AppRun x64/tutorial/demo.py > tut/freecad.log 2>&1 || echo "freecad exit $?"
+          sleep 2
+          kill -INT $FF; wait $FF || true
+          cat tut/demo.log
+          tail -40 tut/freecad.log
+          ls -la tut
+      - name: Assemble
+        run: TUT_OUT=$PWD/tut python3 x64/tutorial/assemble.py && ls -la tut/*.mp4
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete lite-tutorial -y --cleanup-tag || true
+          gh release create lite-tutorial tut/FreeCAD-Lite-r19-Tutorial.mp4 tut/contact.png tut/chapters.txt tut/demo.log --target freecad-lite-x64 --title "FreeCAD Lite r19 tutorial video" --notes-file tut/chapters.txt

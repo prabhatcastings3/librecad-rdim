@@ -1,6 +1,7 @@
 name: Build FreeCAD Lite x64
 on:
   push:
+    paths-ignore: ['x64/tutorial/**', '.github/workflows/tutorial.yml']
   workflow_dispatch:
 jobs:
   smoke:
