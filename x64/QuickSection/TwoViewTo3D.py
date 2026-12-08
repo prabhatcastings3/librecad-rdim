@@ -366,6 +366,19 @@ def build(doc, o1, v1, o2, v2, mirror2=False, body=True, no_lines='through', o3=
         VS.append(View(o3, v3, mirror3))
     if len(set(X.dax for X in VS)) != len(VS):
         raise RuntimeError('Left side and Right side look the same way. Use Front + Top + one Side.')
+    for X in VS:   # all outlines start at 0 on the world axes they show (side views run the other way)
+        b0 = _bb(X.outline)
+        t = Vector(*[0 if i == X.dax else -(b0.XMin, b0.YMin, b0.ZMin)[i] for i in range(3)])
+        if t.Length > 1e-9:
+            X.outline = X.outline.copy()
+            X.outline.translate(t)
+            X.islands = [f.copy() for f in X.islands]
+            for f in X.islands:
+                f.translate(t)
+            X.lines = [e.copy() for e in X.lines]
+            for e in X.lines:
+                e.translate(t)
+            X.outline_edges = X.outline.Edges
     report = []
     # width check on the shared axis of each pair
     for i in range(len(VS)):
