@@ -502,9 +502,9 @@ def _t_layers_check_sketch():
     check('r19 DXF to sketch', sk2.TypeId == 'Sketcher::SketchObject' and len(sk2.Geometry) >= 4, len(sk2.Geometry))
     objs = DxfIO.sketch_to_drawing(sk2)
     check('r19 sketch to drawing (edit in DXF)', len(objs) >= 1, objs)
-    o0 = objs[0]
+    o0 = objs[0].Name
     DxfIO.write_back(sk2, objs)
-    check('r19 edit written back to the same sketch', len(sk2.Geometry) >= 4 and d.getObject(o0.Name) is None, len(sk2.Geometry))
+    check('r19 edit written back to the same sketch', len(sk2.Geometry) >= 4 and d.getObject(o0) is None, len(sk2.Geometry))
 
 
 def _t_holes_pattern3d():
@@ -555,6 +555,7 @@ def _t_techdraw_section():
     DxfIO.save_dxf(d2, out2)
     v2, g2, p2 = DxfIO.dxf_on_page(d, None, out2, page)
     n0 = len(g2.Group)
+    App.setActiveDocument(d2.Name)
     Draft.make_circle(5)
     d2.recompute()
     import time as _tm
