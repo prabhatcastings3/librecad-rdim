@@ -262,25 +262,32 @@ def sc_install():
 
 def sc_links():
     import DxfCmds
-    m = QtGui.QMenu(mw())
+    fr = QtGui.QFrame(mw())
+    fr.setStyleSheet('QFrame { background: #2b2b30; border: 2px solid #e68c14; border-radius: 6px; } '
+                     'QLabel { color: #f2f2f2; font-size: 19px; padding: 5px 16px; border: none; }')
+    lay = QtGui.QVBoxLayout(fr)
+    lay.setSpacing(0)
+    hdr = QtGui.QLabel('DXF Links')
+    hdr.setStyleSheet('color: #ffb238; font-weight: bold; font-size: 20px; padding: 6px 16px; border: none;')
+    lay.addWidget(hdr)
     for c in DxfCmds.LINKS:
         if c is None:
-            m.addSeparator()
+            ln = QtGui.QFrame()
+            ln.setFixedHeight(1)
+            ln.setStyleSheet('background: #666; border: none;')
+            lay.addWidget(ln)
         else:
-            m.addAction(DxfCmds._BY_NAME[c].text)
-    m.setStyleSheet('font-size: 18px;')
-    tb = mw().findChild(QtGui.QToolBar, 'LiteToolbar')
-    pos = QtCore.QPoint(700, 140)
-    if tb is not None:
-        for a in tb.actions():
-            if 'DXF' in (a.text() or ''):
-                w = tb.widgetForAction(a)
-                if w is not None:
-                    pos = w.mapToGlobal(QtCore.QPoint(0, w.height()))
-    m.popup(pos)
-    S['menu'] = m
-    yield 6.0
-    m.close()
+            try:
+                lay.addWidget(QtGui.QLabel(DxfCmds._BY_NAME[c].text))
+            except Exception:
+                lay.addWidget(QtGui.QLabel(c))
+    fr.adjustSize()
+    fr.move(560, 120)
+    fr.show()
+    fr.raise_()
+    S['menu'] = fr
+    yield 7.0
+    fr.hide()
 
 
 def sc_new():
@@ -320,6 +327,7 @@ def sc_cmdline():
     yield 1.0
     d = S['draw']
     S['demo_line'] = d.Objects[-1]
+    fit()
     yield 1.0
 
 
@@ -348,6 +356,15 @@ def sc_profile():
         d.recompute()
         log('profile made by script')
     S['profile'] = new[-1]
+    try:
+        w = S['profile']
+        pts = list(w.Points)
+        if len(pts) > 2 and (pts[0] - pts[-1]).Length < 1e-6:
+            w.Points = pts[:-1]
+        w.Closed = True
+        d.recompute()
+    except Exception as e:
+        log('close profile', e)
     fit()
     yield 1.0
 
@@ -594,7 +611,23 @@ def sc_sk2dxf():
 def sc_dxf2sk():
     d = S['part']
     import DxfIO
-    path = S.get('skdxf')
+    path = os.path.join(OUT, 'customer-bracket.dxf')
+    try:
+        DxfIO.save_dxf(S['draw'], path, [S['profile'], S['circle']])
+    except Exception:
+        log('save customer dxf', traceback.format_exc())
+    try:
+        t = App.newDocument('ImportProbe')
+        DxfIO.import_as_sketch(S.get('skdxf'), t)
+        log('probe pad-sketch.dxf import OK')
+    except Exception:
+        log('probe pad-sketch.dxf import FAILED', traceback.format_exc())
+    try:
+        App.closeDocument('ImportProbe')
+    except Exception:
+        pass
+    App.setActiveDocument(d.Name)
+    show_doc(d)
     file_dialog_to(path)
     Gui.Selection.clearSelection()
     yield 1.0
@@ -710,8 +743,20 @@ def sc_cut():
         d.recompute()
         log('cut line by script')
     line = new[-1]
+    if not line.isValid() or line.Shape.isNull():
+        import Draft
+        log('cut line invalid, script line')
+        App.setActiveDocument(d.Name)
+        line = Draft.make_wire([V(-10, 40, 30), V(40, 40, 30), V(40, 60, 30), V(130, 60, 30)])
+        d.recompute()
     yield 1.0
-    select(S['body'], line)
+    part = S['body'] if S['body'].isValid() else S['body'].Tip
+    Gui.Selection.clearSelection()
+    for o in (part, line):
+        try:
+            Gui.Selection.addSelection(o)
+        except Exception as e:
+            log('select', o.Name, e)
     yield 1.0
     Gui.runCommand('DXF_CutFromDxf')
     yield 3.0
@@ -813,6 +858,12 @@ def start():
             pass
         import DxfCmds
         DxfCmds._info = info_toast
+        for dock in w.findChildren(QtGui.QDockWidget):
+            if dock.objectName() in ('Report view', 'Python console', 'Selection view'):
+                dock.hide()
+        area = w.findChild(QtGui.QMdiArea)
+        if area is not None:
+            area.closeAllSubWindows()
         OV[0] = Overlay()
         closer = QtCore.QTimer(w)
         closer.timeout.connect(close_modal)
