@@ -176,9 +176,7 @@ def pattern(objs, doc, material='Cast iron', shrink=None, allowance=0.0, draft=0
         return p, p
     face = make_face(objs)
     if allowance > 0:
-        face = face.makeOffset2D(float(allowance), join=2, fill=False, openResult=False, intersection=False)
-        if face.Faces:
-            face = face.Faces[0]
+        face = _offset_face(face, float(allowance))
     face = _scaled(face, k)
     if face.Faces:
         face = face.Faces[0]
@@ -216,6 +214,66 @@ def pattern(objs, doc, material='Cast iron', shrink=None, allowance=0.0, draft=0
     return prof, solid
 
 
+def _offset_wire(w, dist):
+    """Closed flat wire grown (dist > 0) or shrunk (dist < 0), sharp corners kept."""
+    area0 = Part.Face(w).Area
+    best = None
+    for dd in (dist, -dist):
+        try:
+            r = w.makeOffset2D(dd, join=2, fill=False, openResult=False, intersection=False)
+            r = r.Wires[0] if r.Wires else None
+            if r is None or not r.isClosed():
+                continue
+            a = Part.Face(r).Area
+            if (a > area0) == (dist > 0):
+                best = r
+                break
+        except Exception:
+            continue
+    if best is None:
+        raise RuntimeError('could not offset the profile by %.2f mm' % dist)
+    return best
+
+
+def _offset_face(face, dist):
+    """Face with holes: outline grows by dist, holes shrink by dist (one loop at a time;
+    the whole-face offset fails on some DXF profiles with 'Wire is not closed')."""
+    if abs(dist) < 1e-9:
+        return face
+    try:
+        r = face.makeOffset2D(dist, join=2, fill=False, openResult=False, intersection=False)
+        if r.Faces and len(r.Faces[0].Wires) == len(face.Wires):
+            return r.Faces[0]
+    except Exception:
+        pass
+    wires = [_offset_wire(face.OuterWire, dist)]
+    for w in face.Wires:
+        if not w.isSame(face.OuterWire):
+            wires.append(_offset_wire(w, -dist))
+    f = Part.makeFace(wires, 'Part::FaceMakerBullseye')
+    return f.Faces[0] if f.Faces else f
+
+
+def _aligned(w, ref_pt):
+    """Same wire, starting at the vertex nearest ref_pt (keeps ruled lofts from twisting)."""
+    es = w.OrderedEdges
+    if len(es) < 2:
+        return w
+    vs = [e.Vertexes[0].Point for e in es]
+    i = min(range(len(vs)), key=lambda k: (vs[k] - ref_pt).Length)
+    try:
+        return Part.Wire(es[i:] + es[:i])
+    except Exception:
+        return w
+
+
+def _loft(a, b, shift):
+    p0 = a.OrderedVertexes[0].Point + shift
+    b = _aligned(b, p0)
+    s = Part.makeLoft([a, b], True, True)
+    return s.Solids[0] if s.Solids else s
+
+
 def _draft_block(face, n, depth, draft):
     """Pattern block with draft: the top is smaller by depth x tan(draft) all round, holes grow.
     Built by lofting each loop (Part Extrude with taper fails on profiles with holes)."""
@@ -223,21 +281,27 @@ def _draft_block(face, n, depth, draft):
     top = face.copy()
     top.translate(n * depth)
     if d > 1e-6:
-        top = top.makeOffset2D(-d, join=2, fill=False, openResult=False, intersection=False)
-        top = top.Faces[0] if top.Faces else None
+        top = _offset_face(top, -d)
     if top is None or top.isNull() or len(top.Wires) != len(face.Wires):
         raise RuntimeError('draft too big for this profile')
-    sol = Part.makeLoft([face.OuterWire, top.OuterWire], True, True)
+    shift = n * depth
+    sol = _loft(face.OuterWire, top.OuterWire, shift)
     tin = [w for w in top.Wires if not w.isSame(top.OuterWire)]
     for w in face.Wires:
         if w.isSame(face.OuterWire):
             continue
-        c = w.BoundBox.Center + n * depth
+        c = w.BoundBox.Center + shift
         m = min(tin, key=lambda t: (t.BoundBox.Center - c).Length)
-        sol = sol.cut(Part.makeLoft([w, m], True, True))
+        sol = sol.cut(_loft(w, m, shift))
     if not sol.Solids:
         raise RuntimeError('no solid')
-    return sol.Solids[0]
+    sol = sol.Solids[0]
+    # sanity: frustum-like volume between bottom and top areas
+    a1, a2 = face.Area, top.Area
+    expect = depth * (a1 + a2 + math.sqrt(a1 * a2)) / 3.0
+    if abs(abs(sol.Volume) - expect) > 0.03 * expect:
+        raise RuntimeError('tapered block check failed (%.0f vs %.0f mm3)' % (sol.Volume, expect))
+    return sol
 
 
 def _scaled(sh, k):
