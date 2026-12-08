@@ -38,6 +38,7 @@ jobs:
           python3 x64/prune64.py FreeCAD-Lite-x64
           cp -r x64/LiteUI FreeCAD-Lite-x64/Mod/LiteUI
           cp -r x64/QuickSection FreeCAD-Lite-x64/Mod/QuickSection
+          cp -r x64/DXF FreeCAD-Lite-x64/Mod/DXF
           cp x64/FreeCAD-Lite.bat x64/README.txt FreeCAD-Lite-x64/
           cp x64/branding.xml FreeCAD-Lite-x64/bin/
           du -sh FreeCAD-Lite-x64
@@ -46,7 +47,7 @@ jobs:
       - name: Add-on zip (small update for an installed FreeCAD Lite)
         run: |
           mkdir -p addon/Mod
-          cp -r x64/LiteUI x64/QuickSection addon/Mod/
+          cp -r x64/LiteUI x64/QuickSection x64/DXF addon/Mod/
           cp x64/Install-Lite-Addon.bat x64/FreeCAD-Lite.bat x64/README.txt addon/
           find addon -name __pycache__ -prune -exec rm -rf {} +
           (cd addon && 7z a -tzip ../FreeCAD-Lite-Addon.zip . > /dev/null)

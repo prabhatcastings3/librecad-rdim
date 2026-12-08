@@ -16,6 +16,13 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r17 (8 Dec 2026)  - add-on update (or press Check for Update at the bottom right)
+- New DXF workbench (workbench list, after TechDraw): LibreCAD style 2D drawing on FreeCAD's own drafting engine
+  (already inside Lite, so almost no size added). Toolbars: File (New, Open, Insert, Save, Save As DXF),
+  Draw (line, polyline, rectangle, circle, arc, 3-point arc, ellipse, polygon, spline, point),
+  Modify (move, copy, rotate, scale, mirror, offset, trim/extend, fillet/chamfer, break, join, explode, stretch, edit),
+  Annotate (dimension, text, leader, hatch), Layers, Snaps. Type coordinates in the task panel while drawing
+
 1.1.4-r16 (8 Dec 2026)  - add-on update (or press Check for Update at the bottom right)
 - Cut Face to Me fixed for stepped cut lines: turns about the long legs of the line you drew
   (e.g. a vertical cut turns about the vertical axis), never tips over on a short step; no roll

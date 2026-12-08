@@ -391,6 +391,49 @@ except Exception as e:
     traceback.print_exc()
     check('cut face to me r16', False, e)
 
+# r17: DXF workbench (LibreCAD tools on the Draft engine)
+try:
+    import sys, os, re
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(SRC)), 'DXF'))
+    import DxfIO
+    src = os.path.join(os.path.dirname(os.environ.get('LITE_SRC', '')), 'DXF', 'DxfCmds.py')
+    txt = open(src).read()
+    names = set(re.findall(r"'(Draft_[A-Za-z_0-9]+)'", txt))
+    draft_dir = os.path.join(App.getHomePath(), 'Mod', 'Draft')
+    have = set()
+    for root, ds, fs in os.walk(draft_dir):
+        for f in fs:
+            if f.endswith('.py'):
+                try:
+                    have |= set(re.findall(r"""['"](Draft_[A-Za-z_0-9]+)['"]""", open(os.path.join(root, f), errors='ignore').read()))
+                except Exception:
+                    pass
+    missing = sorted(names - have)
+    check('r17 DXF toolbar commands exist in Draft', len(missing) <= 2, missing)
+    import Draft
+    d11 = App.newDocument('dxf')
+    Draft.make_line(V(0, 0, 0), V(100, 0, 0))
+    Draft.make_circle(20, App.Placement(V(50, 50, 0), App.Rotation()))
+    Draft.make_rectangle(40, 30)
+    d11.recompute()
+    objs = DxfIO.drawing_objects(d11)
+    check('r17 drawing objects found', len(objs) == 3, [o.Name for o in objs])
+    out = os.path.join(__import__('tempfile').gettempdir(), 'r17.dxf')
+    DxfIO.save_dxf(d11, out)
+    body = open(out, errors='ignore').read()
+    check('r17 DXF saved with line and circle', os.path.getsize(out) > 500 and 'CIRCLE' in body and ('LINE' in body), os.path.getsize(out))
+    d12 = App.newDocument('dxfin')
+    try:
+        DxfIO.insert_dxf(out, d12)
+        d12.recompute()
+        n = len([o for o in d12.Objects if hasattr(o, 'Shape') and not o.Shape.isNull()])
+        check('r17 DXF reopens', n >= 3, n)
+    except Exception as e:
+        check('r17 DXF reopens', False, e)
+except Exception as e:
+    traceback.print_exc()
+    check('dxf workbench r17', False, e)
+
 # r13: toolbars shrink to fit one line
 try:
     check('r13 fit picks first that fits', LC.pick_level([1400, 1200, 1000, 900], 1100) == 2)

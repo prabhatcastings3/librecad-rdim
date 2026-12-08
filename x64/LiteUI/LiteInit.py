@@ -81,7 +81,7 @@ def run():
     _wb.SetString("Disabled",
                   "MeshWorkbench,SpreadsheetWorkbench,DraftWorkbench,StartWorkbench,WebWorkbench,"
                   "MaterialWorkbench,TestWorkbench,InspectionWorkbench,OpenSCADWorkbench,PartWorkbench")
-    _wb.SetString("Ordered", "PartDesignWorkbench,SketcherWorkbench,TechDrawWorkbench")
+    _wb.SetString("Ordered", "PartDesignWorkbench,SketcherWorkbench,TechDrawWorkbench,DXFWorkbench")
 
     # Theme: applied once (the user can still change it later in Preferences)
     _lite = App.ParamGet("User parameter:BaseApp/Preferences/Lite")
