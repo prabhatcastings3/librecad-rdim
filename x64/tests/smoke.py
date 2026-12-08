@@ -436,6 +436,143 @@ except Exception as e:
     traceback.print_exc()
     check('dxf workbench r17', False, e)
 
+# r19: DXF links and shop tools (each part on its own, so one failure does not hide the rest)
+def _r19(name, fn):
+    try:
+        fn()
+    except Exception as e:
+        traceback.print_exc()
+        check('r19 ' + name, False, e)
+
+
+import tempfile as _tf
+_T = _tf.gettempdir()
+
+
+def _t_parse():
+    import DxfIO
+    p0 = DxfIO.parse_point('20,10', None)
+    p1 = DxfIO.parse_point('@20,10', V(5, 5, 0))
+    p2 = DxfIO.parse_point('@10<90', V(5, 5, 0))
+    p3 = DxfIO.parse_point('30', V(0, 0, 0), toward=V(0, 50, 0))
+    ok = (p0 - V(20, 10, 0)).Length < 1e-9 and (p1 - V(25, 15, 0)).Length < 1e-9 and \
+        (p2 - V(5, 15, 0)).Length < 1e-9 and (p3 - V(0, 30, 0)).Length < 1e-9
+    check('r19 typed points (LibreCAD rules)', ok, (p0, p1, p2, p3))
+
+
+def _t_layers_check_sketch():
+    import Draft, DxfIO, DxfShop
+    d = App.newDocument('r19a')
+    L = DxfShop.shop_layers(d)
+    check('r19 shop layers', len(L) == 7 and DxfShop.layer_by_name(d, 'Centre') is not None, list(L))
+    w = Draft.make_wire([V(0, 0, 0), V(100, 0, 0), V(100, 50, 0), V(0, 50, 0)], closed=False)
+    d.recompute()
+    op, dbl = DxfIO.profile_check([w])
+    check('r19 profile check finds the gap', len(op) == 2, op)
+    w.Closed = True
+    d.recompute()
+    op, dbl = DxfIO.profile_check([w])
+    check('r19 profile check closed ok', not op and not dbl, (op, dbl))
+    sk = DxfIO.to_sketch(d, [w], live=True)
+    bb = sk.Shape.BoundBox
+    check('r19 sketch in place', abs(bb.XLength - 100) < 1e-6 and abs(bb.YLength - 50) < 1e-6, bb)
+    w.Points = [V(0, 0, 0), V(120, 0, 0), V(120, 50, 0), V(0, 50, 0)]
+    d.recompute()
+    d.recompute()
+    check('r19 linked sketch follows the drawing', abs(sk.Shape.BoundBox.XLength - 120) < 1e-6, sk.Shape.BoundBox)
+    r = DxfShop.weight([w], 'Cast iron', thickness=10)
+    check('r19 casting weight plate', abs(r['kg'] - 120 * 50 * 10 * 7.2e-6) < 1e-6, r)
+    c = Draft.make_circle(10, App.Placement(V(30, 0, 0), App.Rotation()))
+    d.recompute()
+    r2 = DxfShop.weight([c], 'Steel', revolve='Y', extra=10)
+    kg = 3.141592653589793 * 100 * 2 * 3.141592653589793 * 30 * 7.85e-6
+    check('r19 casting weight turned (ring)', abs(r2['kg'] - kg) < 1e-6 and abs(r2['kg_total'] - kg * 1.1) < 1e-6, (r2, kg))
+    h = DxfShop.hatch([w], d, 'Steel', 5.0, 45.0)
+    check('r19 hatch inside profile', len(h.Shape.Edges) > 10 and h.Shape.BoundBox.XMax <= 120 + 1e-6, len(h.Shape.Edges))
+    prof, blk = DxfShop.pattern([w], d, 'Cast iron', None, 3.0, 2.0, 40.0)
+    bb = prof.Shape.BoundBox
+    exp = (120 + 6) * 1.01
+    check('r19 pattern = allowance + shrink', abs(bb.XLength - exp) < 1e-3, (bb.XLength, exp))
+    check('r19 pattern block with draft', blk is not None and blk.Shape.Solids and blk.Shape.BoundBox.ZLength > 39
+          and blk.Shape.Volume < bb.XLength * bb.YLength * 40, blk.Shape.Volume if blk else None)
+    out = os.path.join(_T, 'r19sk.dxf')
+    DxfIO.sketch_to_dxf(sk, out)
+    check('r19 sketch to DXF', os.path.getsize(out) > 300, os.path.getsize(out))
+    sk2 = DxfIO.import_as_sketch(out, d)
+    check('r19 DXF to sketch', sk2.TypeId == 'Sketcher::SketchObject' and len(sk2.Geometry) >= 4, len(sk2.Geometry))
+    objs = DxfIO.sketch_to_drawing(sk2)
+    check('r19 sketch to drawing (edit in DXF)', len(objs) >= 1, objs)
+    o0 = objs[0]
+    DxfIO.write_back(sk2, objs)
+    check('r19 edit written back to the same sketch', len(sk2.Geometry) >= 4 and d.getObject(o0.Name) is None, len(sk2.Geometry))
+
+
+def _t_holes_pattern3d():
+    import Draft, DxfIO, DxfShop
+    d = App.newDocument('r19b')
+    body = d.addObject('PartDesign::Body', 'Body')
+    box = body.newObject('PartDesign::AdditiveBox', 'Box')
+    box.Length, box.Width, box.Height = 100, 60, 20
+    d.recompute()
+    v0 = body.Shape.Volume
+    c1 = Draft.make_circle(5, App.Placement(V(25, 30, 20), App.Rotation()))
+    c2 = Draft.make_circle(5, App.Placement(V(75, 30, 20), App.Rotation()))
+    c3 = Draft.make_circle(4, App.Placement(V(50, 30, 20), App.Rotation()))
+    d.recompute()
+    hs = DxfShop.holes([c1, c2, c3], body)
+    d.recompute()
+    exp = v0 - 2 * 3.141592653589793 * 25 * 20 - 3.141592653589793 * 16 * 20
+    check('r19 DXF to holes (2 sizes)', len(hs) == 2 and abs(body.Shape.Volume - exp) < 1.0, (len(hs), body.Shape.Volume, exp))
+    p3, s3 = DxfShop.pattern([body], d, 'Steel', None, 2.0)
+    bb = p3.Shape.BoundBox
+    check('r19 pattern from solid', abs(bb.XLength - 104 * 1.02) < 0.05, bb.XLength)
+    r = DxfShop.weight([body], 'Aluminium')
+    check('r19 casting weight solid', abs(r['kg'] - body.Shape.Volume * 2.7e-6) < 1e-9, r)
+
+
+def _t_techdraw_section():
+    import Draft, Part, DxfIO
+    d = App.newDocument('r19c')
+    b = d.addObject('Part::Box', 'Block')
+    b.Length, b.Width, b.Height = 100, 50, 20
+    w = Draft.make_wire([V(50, -10, 30), V(50, 60, 30)])
+    d.recompute()
+    g = DxfIO.cut_from_dxf(b, w)
+    d.recompute()
+    import LineSection3D as LS
+    check('r19 cut line from DXF', len(LS.pieces(g)) == 2, len(LS.pieces(g)))
+    out = os.path.join(_T, 'r19sec.dxf')
+    DxfIO.section_to_dxf(g, out)
+    check('r19 section to DXF', os.path.getsize(out) > 500, os.path.getsize(out))
+    r = Draft.make_rectangle(80, 40)
+    d.recompute()
+    v, grp, page = DxfIO.dxf_on_page(d, [r])
+    check('r19 DXF on page', v is not None and page.TypeId == 'TechDraw::DrawPage' and v in page.Views, v.TypeId)
+    out2 = os.path.join(_T, 'r19onpage.dxf')
+    d2 = App.newDocument('r19d')
+    Draft.make_rectangle(30, 20)
+    d2.recompute()
+    DxfIO.save_dxf(d2, out2)
+    v2, g2, p2 = DxfIO.dxf_on_page(d, None, out2, page)
+    n0 = len(g2.Group)
+    Draft.make_circle(5)
+    d2.recompute()
+    import time as _tm
+    _tm.sleep(1.1)
+    DxfIO.save_dxf(d2, out2)
+    check('r19 DXF on page refreshes on save', len(g2.Group) > n0, (n0, len(g2.Group)))
+    try:
+        dd, pth = DxfIO.page_to_dxf(page, os.path.join(_T, 'r19page.dxf'))
+        check('r19 page to editable DXF', os.path.getsize(pth) > 300, os.path.getsize(pth))
+    except Exception as e:
+        check('r19 page to editable DXF', False, e)
+
+
+for _n, _f in (('typed', _t_parse), ('layers/sketch/shop', _t_layers_check_sketch),
+               ('holes/pattern3d', _t_holes_pattern3d), ('techdraw/section', _t_techdraw_section)):
+    _r19(_n, _f)
+
+
 # r13: toolbars shrink to fit one line
 try:
     check('r13 fit picks first that fits', LC.pick_level([1400, 1200, 1000, 900], 1100) == 2)

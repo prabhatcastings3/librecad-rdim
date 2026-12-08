@@ -77,7 +77,7 @@ _LITE_GROUPS = (("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
     ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Hole", "PartDesign_Revolution", "PartDesign_Groove"),
     ("PartDesign_Fillet", "PartDesign_Chamfer"),
     ("PartDesign_Mirrored", "PartDesign_LinearPattern", "PartDesign_PolarPattern", "PartDesign_Plane"),
-    ("Std_Measure", "Part_Lite3DSection", "TechDraw_LiteSection"),
+    ("Std_Measure", "Part_Lite3DSection", "TechDraw_LiteSection", "DXF_Links"),
     ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_LiteView",
      "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch"))
 
@@ -118,7 +118,7 @@ def _make_lite_toolbar(mw):
         if tb.objectName() in ("Lite", "LiteToolbar") and tb.actions():
             tb.show()
             return
-    for mod in ("PartDesignGui", "TechDrawGui", "MeasureGui", "QuickSectionCmds"):
+    for mod in ("PartDesignGui", "TechDrawGui", "MeasureGui", "QuickSectionCmds", "DxfCmds"):
         try:
             __import__(mod)
         except Exception as e:

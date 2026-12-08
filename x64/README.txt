@@ -16,6 +16,28 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r19 (8 Dec 2026)  - add-on update (or Check for Update)
+DXF workbench made easy:
+- One DXF toolbar with drop-downs: File, Draw, Modify, Annotate, Layers, To Sketch, Profile Check, Shop, Links.
+  Snaps on their own small bar.
+- Command line at the bottom (LibreCAD): l line, pl polyline, rec, c circle, a arc, m move, co copy, ro rotate,
+  sc scale, mi mirror, o offset, tr trim, f fillet, br break, j join, x explode, d dim, t text, h hatch,
+  ts to sketch, pc profile check, pm pattern, w weight, u undo, z zoom.
+  Points: 20,10 = absolute, @20,10 = from last point, @40<30 = 40 long at 30 deg, 40 = 40 toward the mouse,
+  a number in Circle = radius. Space = repeat last command, Esc = cancel.
+- Opens ready: top view, XY plane, grid, usual snaps on, shop layers (Outline, Centre, Hidden, Dimension,
+  Text, Hatch, Pattern) with Outline active. Dimension look same as TechDraw (3.5 mm text, 2.5 mm arrows).
+- To Sketch checks the profile first (red dots = open ends / double lines), goes into the active Body,
+  and stays linked: edit the DXF lines and the sketch and Pad follow.
+- Hatch (Cast iron, Steel, Bronze, Aluminium), Make Block.
+- Shop: Pattern Maker (finished profile or part + machining allowance + shrinkage, optional block with
+  draft angle) and Casting Weight (part, plate x thickness, or turned profile; + runners %).
+DXF Links button on the Lite toolbar (works in every workbench):
+- Part Design: Draw on Face (pick face, draw, Done = sketch + Pad), DXF to Sketch, DXF to Holes.
+- Sketcher: Edit Sketch in DXF (Trim, Offset, Fillet..., Done puts it back), Sketch to DXF.
+- TechDraw: Page to DXF (editable), DXF on Page (linked, updates when the DXF is saved), Refresh.
+- Section: Cut Line from DXF, Section to DXF (cut face with hatch).
+
 1.1.4-r18 (8 Dec 2026)  - add-on update
 - DXF workbench: To Sketch button turns the chosen objects (or the whole drawing) into a Sketcher sketch
   with constraints, ready for Pad / Pocket in Part Design
