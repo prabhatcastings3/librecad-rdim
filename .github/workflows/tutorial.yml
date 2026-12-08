@@ -21,8 +21,8 @@ jobs:
           chmod +x fc.AppImage && ./fc.AppImage --appimage-extract > /dev/null
           cp -r x64/LiteUI x64/QuickSection x64/DXF squashfs-root/usr/Mod/
           ls squashfs-root/usr/Mod | head -50
-      - name: Voice
-        run: TUT_OUT=$PWD/tut python3 x64/tutorial/make_audio.py
+      - name: Voice check
+        run: mkdir -p tut && ls x64/tutorial/voice/*.mp3 | wc -l && pip install -q pillow
       - name: Record
         run: |
           export TUT_OUT=$PWD/tut TUT_DIR=$PWD/x64/tutorial DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb
@@ -31,7 +31,7 @@ jobs:
           date +%s.%N > tut/rec_start
           ffmpeg -y -v error -f x11grab -video_size 1920x1080 -framerate 25 -draw_mouse 0 -i :99 -c:v libx264 -preset ultrafast -crf 18 tut/rec.mkv < /dev/null &
           FF=$!
-          timeout 1100 ./squashfs-root/AppRun x64/tutorial/demo.py > tut/freecad.log 2>&1 || echo "freecad exit $?"
+          timeout 1500 ./squashfs-root/AppRun x64/tutorial/demo.py > tut/freecad.log 2>&1 || echo "freecad exit $?"
           sleep 2
           kill -INT $FF; wait $FF || true
           cat tut/demo.log
@@ -46,11 +46,15 @@ jobs:
           gh release create lite-tutorial-debug tut/last.png tut/contact.png tut/demo.log --target freecad-lite-x64 --prerelease --title debug --notes debug || true
         env:
           GH_TOKEN: ${{ github.token }}
-      - name: Assemble
-        run: TUT_OUT=$PWD/tut python3 x64/tutorial/assemble.py && ls -la tut/*.mp4
+      - name: Render
+        run: |
+          export TUT_OUT=$PWD/tut TUT_NAME=FreeCAD-Lite-r20-Tutorial
+          python3 x64/tutorial/render.py
+          ls -la tut
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete lite-tutorial -y --cleanup-tag || true
-          gh release create lite-tutorial tut/FreeCAD-Lite-r19-Tutorial.mp4 tut/contact.png tut/chapters.txt tut/demo.log --target freecad-lite-x64 --title "FreeCAD Lite r19 tutorial video" --notes-file tut/chapters.txt
+          N=FreeCAD-Lite-r20-Tutorial
+          gh release create lite-tutorial tut/$N.mp4 tut/$N.srt tut/$N-Clips.zip tut/$N-Quick-Guide.pdf tut/contact.png tut/chapters.txt tut/demo.log --target freecad-lite-x64 --title "FreeCAD Lite r20 tutorial video" --notes-file tut/chapters.txt

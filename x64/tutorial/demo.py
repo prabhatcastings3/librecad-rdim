@@ -1,5 +1,6 @@
-# FreeCAD Lite r19 tutorial: drives the real GUI scene by scene while the screen is recorded.
-# Each scene is a generator that yields seconds to wait. Timeline -> TUT_OUT/timeline.json.
+# FreeCAD Lite tutorial: drives the real GUI tool by tool while the screen is recorded.
+# Each scene is a generator that yields: seconds to wait, ('step', k) or ('focus', what).
+# Writes TUT_OUT/events.json (scene, step, focus rectangles, results) for render.py.
 import os
 import sys
 import json
@@ -11,14 +12,17 @@ import FreeCADGui as Gui
 from PySide import QtGui, QtCore
 
 HERE = os.environ.get('TUT_DIR', os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+import guide
 OUT = os.environ.get('TUT_OUT', '/tmp/tut')
 os.makedirs(OUT, exist_ok=True)
-SCRIPT = json.load(open(os.path.join(HERE, 'script.json')))
-DUR = json.load(open(os.path.join(OUT, 'durations.json'))) if os.path.isfile(os.path.join(OUT, 'durations.json')) else {}
+SCRIPT = guide.SCENES
+_dp = os.path.join(HERE, 'voice', 'durations.json')
+DUR = json.load(open(_dp)) if os.path.isfile(_dp) else {}
 LOG = open(os.path.join(OUT, 'demo.log'), 'w')
 V = App.Vector
 S = {}            # shared state between scenes
-timeline = []
+EVENTS = []
 
 
 def log(*a):
@@ -30,81 +34,324 @@ def mw():
     return Gui.getMainWindow()
 
 
-# ---------------------------------------------------------------- overlay
-class Overlay:
+def dpr():
+    try:
+        return QtGui.QApplication.primaryScreen().devicePixelRatio()
+    except Exception:
+        return 1.0
+
+
+def event(kind, **kw):
+    kw.update(kind=kind, t=time.time())
+    EVENTS.append(kw)
+
+
+def grect(w):
+    """Screen rectangle of a widget in physical pixels."""
+    p = w.mapToGlobal(QtCore.QPoint(0, 0))
+    r = dpr()
+    return [int(p.x() * r), int(p.y() * r), int(w.width() * r), int(w.height() * r)]
+
+
+def union(*rs):
+    rs = [r for r in rs if r]
+    x0 = min(r[0] for r in rs)
+    y0 = min(r[1] for r in rs)
+    x1 = max(r[0] + r[2] for r in rs)
+    y1 = max(r[1] + r[3] for r in rs)
+    return [x0, y0, x1 - x0, y1 - y0]
+
+
+def view_widget():
+    area = mw().findChild(QtGui.QMdiArea)
+    return area
+
+
+def cmd_bar():
+    return mw().findChild(QtGui.QToolBar, 'DxfCommandLine')
+
+
+def focus_rect(what):
+    try:
+        if what == 'full':
+            return grect(mw())
+        if what == 'view':
+            return grect(view_widget())
+        if what == 'work':      # drawing area + command line
+            b = cmd_bar()
+            return union(grect(view_widget()), grect(b) if b is not None and b.isVisible() else None)
+        if what == 'status':
+            sb = mw().statusBar()
+            r = grect(sb)
+            return [r[0] + r[2] // 2, r[1] - 300, r[2] // 2, r[3] + 300]
+        if isinstance(what, (list, tuple)):
+            return list(what)
+        return grect(what)
+    except Exception as e:
+        log('focus', what, e)
+        return grect(mw())
+
+
+# ---------------------------------------------------------------- pointer + highlight
+class Hi(QtGui.QWidget):
     def __init__(self):
-        w = mw()
-        self.cap = QtGui.QLabel(w)
-        self.cap.setWordWrap(True)
-        self.cap.setAlignment(QtCore.Qt.AlignCenter)
-        self.cap.setStyleSheet('background: rgba(20,20,24,215); color: #ffffff; font-size: 24px; '
-                               'font-family: DejaVu Sans; padding: 14px 22px; border-radius: 10px;')
-        self.chap = QtGui.QLabel(w)
-        self.chap.setStyleSheet('background: rgba(230,140,20,235); color: #111; font-size: 22px; font-weight: bold; '
-                                'font-family: DejaVu Sans; padding: 8px 18px; border-radius: 8px;')
-        self.title = QtGui.QLabel(w)
-        self.title.setAlignment(QtCore.Qt.AlignCenter)
-        self.title.setStyleSheet('background: rgba(18,18,22,240); color: #ffb238; font-size: 54px; font-weight: bold; '
-                                 'font-family: DejaVu Sans; padding: 40px; border-radius: 18px;')
-        self.toast = QtGui.QLabel(w)
-        self.toast.setWordWrap(True)
-        self.toast.setStyleSheet('background: rgba(255,255,255,245); color: #111; font-size: 20px; '
-                                 'font-family: DejaVu Sans; padding: 14px; border: 3px solid #e68c14; border-radius: 8px;')
-        for l in (self.cap, self.chap, self.title, self.toast):
-            l.hide()
+        QtGui.QWidget.__init__(self, mw())
+        self.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(QtCore.Qt.WA_NoSystemBackground)
+        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
+        self.box = None
+        self.ring = None
+        self.rr = 0
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self.tick)
 
-    def place(self):
-        w = mw()
-        W, H = w.width(), w.height()
-        self.cap.setFixedWidth(int(W * 0.8))
-        self.cap.adjustSize()
-        self.cap.move(int(W * 0.1), H - self.cap.height() - 110)
-        self.chap.adjustSize()
-        self.chap.move(W - self.chap.width() - 30, 150)
-        self.toast.setFixedWidth(560)
-        self.toast.adjustSize()
-        self.toast.move(W - 600, 230)
-        self.title.setFixedWidth(int(W * 0.7))
-        self.title.adjustSize()
-        self.title.move(int(W * 0.15), int(H * 0.35))
-        for l in (self.cap, self.chap, self.toast, self.title):
-            l.raise_()
+    def fit(self):
+        self.setGeometry(0, 0, mw().width(), mw().height())
+        self.raise_()
 
-    def scene(self, sc):
-        self.chap.setText(sc['chapter'])
-        self.cap.setText(sc['caption'])
-        self.chap.show()
-        self.cap.show()
-        self.toast.hide()
-        self.place()
+    def show_box(self, w):
+        if w is None:
+            self.box = None
+        else:
+            p = w.mapTo(mw(), QtCore.QPoint(0, 0)) if w.window() is mw() else mw().mapFromGlobal(w.mapToGlobal(QtCore.QPoint(0, 0)))
+            self.box = QtCore.QRect(p.x() - 4, p.y() - 4, w.width() + 8, w.height() + 8)
+        self.fit()
+        self.show()
+        self.update()
 
-    def show_title(self, text):
-        self.title.setText(text)
-        self.title.show()
-        self.place()
+    def click(self, gp):
+        self.ring = mw().mapFromGlobal(gp)
+        self.rr = 6
+        self.fit()
+        self.show()
+        self.timer.start(30)
 
-    def hide_title(self):
-        self.title.hide()
+    def tick(self):
+        self.rr += 3
+        if self.rr > 42:
+            self.timer.stop()
+            self.ring = None
+        self.update()
 
-    def say(self, text, secs=6.0):
-        self.toast.setText(text)
-        self.toast.show()
-        self.place()
-        QtCore.QTimer.singleShot(int(secs * 1000), self.toast.hide)
+    def paintEvent(self, e):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        if self.box is not None:
+            p.setPen(QtGui.QPen(QtGui.QColor(255, 170, 20), 4))
+            p.setBrush(QtGui.QColor(255, 170, 20, 40))
+            p.drawRoundedRect(self.box, 6, 6)
+        if self.ring is not None:
+            a = max(0, 255 - self.rr * 5)
+            p.setPen(QtGui.QPen(QtGui.QColor(255, 210, 0, a), 5))
+            p.setBrush(QtCore.Qt.NoBrush)
+            p.drawEllipse(self.ring, self.rr, self.rr)
+        p.end()
 
 
-OV = [None]
+HI = [None]
+
+
+def move_mouse(gp, steps=14):
+    a = QtGui.QCursor.pos()
+    for i in range(1, steps + 1):
+        f = i / float(steps)
+        f = f * f * (3 - 2 * f)
+        QtGui.QCursor.setPos(int(a.x() + (gp.x() - a.x()) * f), int(a.y() + (gp.y() - a.y()) * f))
+        yield 0.035
+
+
+def center(w, r=None):
+    if r is None:
+        return w.mapToGlobal(QtCore.QPoint(w.width() // 2, w.height() // 2))
+    return w.mapToGlobal(r.center())
+
+
+def point_at(w, click=True, box=True):
+    """Move the mouse to widget w, box it, ring a click. Generator."""
+    if w is None:
+        return
+    if box:
+        HI[0].show_box(w)
+    for s in move_mouse(center(w)):
+        yield s
+    yield 0.25
+    if click:
+        HI[0].click(center(w))
+    yield 0.45
+
+
+def unbox():
+    if HI[0]:
+        HI[0].show_box(None)
+
+
+def cmd_text(name):
+    try:
+        import DxfCmds
+        for g in DxfCmds.GROUPS:
+            if g[0] == name:
+                return g[1]
+        if name in DxfCmds._BY_NAME:
+            return DxfCmds._BY_NAME[name].text
+    except Exception:
+        pass
+    try:
+        return Gui.Command.get(name).getInfo()['menuText'].replace('&', '')
+    except Exception:
+        return name
+
+
+def find_button(text):
+    """(button, action in its drop-down or None) for a command text, visible toolbars only."""
+    best = None
+    for b in mw().findChildren(QtGui.QToolButton):
+        if not b.isVisible() or b.width() < 4:
+            continue
+        a = b.defaultAction()
+        if (a is not None and a.text().replace('&', '') == text) or b.text().replace('&', '') == text:
+            return b, None
+        m = b.menu() or (a.menu() if a is not None else None)
+        if m is not None and best is None:
+            for x in m.actions():
+                if x.text().replace('&', '') == text:
+                    best = (b, x)
+    return best if best else (None, None)
+
+
+def links_button():
+    b, _ = find_button('DXF Links')
+    return b
+
+
+def links_menu():
+    import DxfCmds
+    m = QtGui.QMenu(mw())
+    acts = {}
+    for c in DxfCmds.LINKS:
+        if c is None:
+            m.addSeparator()
+            continue
+        cmd = DxfCmds._BY_NAME.get(c)
+        if cmd is not None:
+            acts[c] = m.addAction(cmd.text)
+    m.setStyleSheet('QMenu { font-size: 15px; } QMenu::item:selected { background: #e68c14; color: #111; }')
+    return m, acts
+
+
+def show_menu_pick(btn, menu, act):
+    """Open a drop-down under btn, move to act, ring it. Generator. Leaves menu open (caller hides)."""
+    menu.popup(btn.mapToGlobal(QtCore.QPoint(0, btn.height())))
+    yield 0.35
+    menu.setActiveAction(act)
+    g = menu.actionGeometry(act)
+    yield ('focus', union(grect(btn), grect(menu)))
+    for s in move_mouse(menu.mapToGlobal(g.center()), 10):
+        yield s
+    yield 0.3
+    HI[0].click(menu.mapToGlobal(g.center()))
+    yield 0.6
+
+
+def press(name, via_links=False, run=True):
+    """Show where a command is (toolbar button or drop-down, or DXF Links), then run it. Generator."""
+    text = cmd_text(name)
+    if via_links:
+        btn = links_button()
+        if btn is not None:
+            yield ('focus', grect(btn))
+            for s in point_at(btn):
+                yield s
+            m, acts = links_menu()
+            act = acts.get(name)
+            if act is not None:
+                for s in show_menu_pick(btn, m, act):
+                    yield s
+            m.hide()
+            m.deleteLater()
+        else:
+            log('no DXF Links button')
+    else:
+        btn, act = find_button(text)
+        if btn is None:
+            log('no button for', name, text)
+        else:
+            yield ('focus', grect(btn))
+            for s in point_at(btn):
+                yield s
+            if act is not None:
+                m = btn.menu() or btn.defaultAction().menu()
+                for s in show_menu_pick(btn, m, act):
+                    yield s
+                m.hide()
+    unbox()
+    if run:
+        try:
+            Gui.runCommand(name)
+        except Exception as e:
+            log('run', name, e)
+    yield 0.4
+
+
+def press_done():
+    bar = mw().findChild(QtGui.QToolBar, 'DxfDoneBar')
+    w = None
+    if bar is not None:
+        for a in bar.actions():
+            if a.text() == 'Done':
+                w = bar.widgetForAction(a)
+    if w is not None:
+        yield ('focus', union(grect(w), grect(view_widget())))
+        for s in point_at(w):
+            yield s
+        unbox()
+    import DxfCmds
+    try:
+        DxfCmds._finish()
+    except Exception as e:
+        log('finish', e)
+    yield 0.5
 
 
 # ---------------------------------------------------------------- helpers
+class Toast(QtGui.QLabel):
+    pass
+
+
+TOAST = [None]
+
+
+def toast(text, secs=7.0):
+    t = TOAST[0]
+    if t is None:
+        t = QtGui.QLabel(mw())
+        t.setWordWrap(True)
+        t.setStyleSheet('background: rgba(255,255,255,248); color: #111; font-size: 19px; font-family: DejaVu Sans; '
+                        'padding: 14px; border: 3px solid #2e9b4f; border-radius: 8px;')
+        TOAST[0] = t
+    t.setText(text)
+    t.setFixedWidth(520)
+    t.adjustSize()
+    v = view_widget()
+    p = v.mapTo(mw(), QtCore.QPoint(0, 0))
+    t.move(p.x() + v.width() - 560, p.y() + 30)
+    t.show()
+    t.raise_()
+    QtCore.QTimer.singleShot(int(secs * 1000), t.hide)
+
+
 def info_toast(title, msg):
     log('INFO', title, msg)
-    if OV[0]:
-        OV[0].say('%s\n%s' % (title, msg), 7.0)
+    event('info', text='%s\n%s' % (title, msg))
+    toast('%s\n%s' % (title, msg))
 
 
-def fake_form(values):
-    """Show the real-looking dialog for 3.5 s (not modal) and return the given values."""
+def say_result(text, secs=5.0):
+    event('info', text=text)
+    toast(text, secs)
+
+
+def fake_form(values, secs=5.0):
+    """Show the real-looking dialog for a few seconds (not modal) and return the given values."""
     import DxfCmds
 
     def form(title, fields):
@@ -126,12 +373,20 @@ def fake_form(values):
             lay.addRow(lab, w)
         bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
         lay.addRow(bb)
-        dlg.setStyleSheet('font-size: 18px;')
+        dlg.setStyleSheet('font-size: 17px;')
         dlg.show()
-        dlg.move(mw().width() // 2 - dlg.width() // 2, 260)
-        QtCore.QTimer.singleShot(3500, dlg.close)
+        dlg.move(mw().width() // 2 - dlg.width() // 2, 220)
+        S['dlg'] = dlg
+        QtCore.QTimer.singleShot(int(secs * 1000), dlg.close)
         return list(values)
     DxfCmds._form = form
+
+
+def dialog_focus():
+    dl = S.get('dlg')
+    if dl is not None and dl.isVisible():
+        return ('focus', grect(dl))
+    return ('focus', 'work')
 
 
 def file_dialog_to(path):
@@ -157,7 +412,7 @@ def type_line(text):
     ed.clear()
     for ch in text:
         ed.setText(ed.text() + ch)
-        yield 0.09
+        yield 0.12
     yield 0.35
     ed.returnPressed.emit()
     yield 0.7
@@ -249,51 +504,80 @@ def click_ok_in_task():
 
 
 # ---------------------------------------------------------------- scenes
+def ST(k):
+    return ('step', k)
+
+
 def sc_intro():
-    OV[0].show_title('FreeCAD Lite r19\nDXF workbench + shop tools')
+    yield ('focus', 'full')
     yield 1.0
 
 
 def sc_install():
-    OV[0].hide_title()
+    yield ('focus', 'full')
     import DxfCmds  # noqa
-    yield 1.0
+    yield ST(3)
+    b = None
+    for w in mw().findChildren(QtGui.QAbstractButton):
+        if w.objectName() == 'LiteUpdate' and w.isVisible():
+            b = w
+    if b is not None:
+        yield ('focus', 'status')
+        for s in point_at(b, click=False):
+            yield s
+        yield 2.0
+        unbox()
 
 
 def sc_links():
-    import DxfCmds
-    fr = QtGui.QFrame(mw())
-    fr.setStyleSheet('QFrame { background: #2b2b30; border: 2px solid #e68c14; border-radius: 6px; } '
-                     'QLabel { color: #f2f2f2; font-size: 19px; padding: 5px 16px; border: none; }')
-    lay = QtGui.QVBoxLayout(fr)
-    lay.setSpacing(0)
-    hdr = QtGui.QLabel('DXF Links')
-    hdr.setStyleSheet('color: #ffb238; font-weight: bold; font-size: 20px; padding: 6px 16px; border: none;')
-    lay.addWidget(hdr)
-    for c in DxfCmds.LINKS:
-        if c is None:
-            ln = QtGui.QFrame()
-            ln.setFixedHeight(1)
-            ln.setStyleSheet('background: #666; border: none;')
-            lay.addWidget(ln)
-        else:
-            try:
-                lay.addWidget(QtGui.QLabel(DxfCmds._BY_NAME[c].text))
-            except Exception:
-                lay.addWidget(QtGui.QLabel(c))
-    fr.adjustSize()
-    fr.move(560, 120)
-    fr.show()
-    fr.raise_()
-    S['menu'] = fr
-    yield 7.0
-    fr.hide()
+    btn = links_button()
+    yield ('focus', 'full')
+    if btn is None:
+        log('links: no button')
+        return
+    yield ('focus', union(grect(btn), [grect(btn)[0], grect(btn)[1], 700, 500]))
+    for s in point_at(btn):
+        yield s
+    yield ST(1)
+    m, acts = links_menu()
+    m.popup(btn.mapToGlobal(QtCore.QPoint(0, btn.height())))
+    yield 0.4
+    yield ('focus', union(grect(btn), grect(m)))
+    keys = [k for k in acts]
+    for k in keys[:6]:
+        m.setActiveAction(acts[k])
+        for s in move_mouse(m.mapToGlobal(m.actionGeometry(acts[k]).center()), 6):
+            yield s
+        yield 0.5
+    yield 2.0
+    m.hide()
+    unbox()
 
 
 def sc_new():
+    yield ('focus', 'full')
+    btn, act = find_button('File')
+    if btn is None:
+        btn, act = find_button(cmd_text('DXF_FileTools'))
+    if btn is not None:
+        yield ('focus', grect(btn))
+        for s in point_at(btn):
+            yield s
+        yield ST(1)
+        m = btn.menu() or btn.defaultAction().menu()
+        a = [x for x in m.actions() if x.text().replace('&', '') == 'New 2D Drawing']
+        if a:
+            for s in show_menu_pick(btn, m, a[0]):
+                yield s
+        m.hide()
+        unbox()
+    else:
+        yield ST(1)
     Gui.runCommand('DXF_New')
-    yield 2.5
+    yield 2.0
     S['draw'] = App.ActiveDocument
+    yield ST(2)
+    yield ('focus', 'full')
     try:
         tree = mw().findChild(QtGui.QTreeWidget)
         if tree is not None:
@@ -304,46 +588,82 @@ def sc_new():
 
 
 def sc_toolbar():
+    names = [('DXF_FileTools',), ('DXF_DrawTools',), ('DXF_ModifyTools',), ('DXF_AnnotateTools',),
+             ('DXF_LayerTools',), ('DXF_ToSketch', 'DXF_ProfileCheck'), ('DXF_ShopTools',), ('DXF_Links',)]
     tb = mw().findChild(QtGui.QToolBar, 'DXF')
     if tb is None:
         for t in mw().findChildren(QtGui.QToolBar):
             if t.windowTitle() == 'DXF':
                 tb = t
     if tb is not None:
-        tb.setStyleSheet('QToolBar { border: 3px solid #e68c14; }')
-        S['tb'] = tb
-    yield 5.0
-    if tb is not None:
-        tb.setStyleSheet('')
+        r = grect(tb)
+        yield ('focus', [r[0], r[1], max(r[2], 900), r[3] + 400])
+    for k, grp in enumerate(names):
+        if k:
+            yield ST(k)
+        ws = []
+        for n in grp:
+            b, _ = find_button(cmd_text(n))
+            if b is not None:
+                ws.append(b)
+        if ws:
+            for s in point_at(ws[0], click=False):
+                yield s
+            if len(ws) > 1:
+                yield 0.8
+                for s in point_at(ws[1], click=False):
+                    yield s
+    unbox()
 
 
 def sc_cmdline():
+    yield ('focus', 'work')
     for s in type_line('l'):
         yield s
-    for t in ('-20,-20', '@60<0'):
-        for s in type_line(t):
-            yield s
+    yield ST(1)
+    for s in type_line('0,-20'):
+        yield s
+    yield ST(2)
+    for s in type_line('@40,0'):
+        yield s
+    yield ST(3)
+    for s in type_line('@30<30'):
+        yield s
+    yield ST(4)
     finish_cmd()
-    yield 1.0
-    d = S['draw']
-    S['demo_line'] = d.Objects[-1]
+    S['draw'].recompute()
+    S['demo_objs'] = [o for o in S['draw'].Objects if hasattr(o, 'Shape') and o.TypeId != 'App::FeaturePython']
     fit()
     yield 1.0
 
 
 def sc_profile():
     d = S['draw']
-    try:
-        if S.get('demo_line') is not None and d.getObject(S['demo_line'].Name):
-            d.removeObject(S['demo_line'].Name)
-    except Exception:
-        pass
+    for o in S.get('demo_objs', []):
+        try:
+            if o.TypeId.startswith('Part::') and d.getObject(o.Name) and o.Name.startswith(('Line', 'Wire')):
+                d.removeObject(o.Name)
+        except Exception:
+            pass
+    d.recompute()
+    yield ('focus', 'work')
     before = set(o.Name for o in d.Objects)
     for s in type_line('pl'):
         yield s
-    for t in ('0,0', '@120,0', '@0,40', '@-40,0', '@0,30', '@-80,0'):
+    yield ST(1)
+    for s in type_line('0,0'):
+        yield s
+    yield ST(2)
+    for t in ('@120,0', '@0,40'):
         for s in type_line(t):
             yield s
+    yield ST(3)
+    for t in ('@-40,0', '@0,30'):
+        for s in type_line(t):
+            yield s
+    yield ST(4)
+    for s in type_line('@-80,0'):
+        yield s
     finish_cmd(closed=True)
     d.recompute()
     yield 0.5
@@ -371,12 +691,16 @@ def sc_profile():
 
 def sc_circle():
     d = S['draw']
+    yield ('focus', 'work')
     before = set(o.Name for o in d.Objects)
     for s in type_line('c'):
         yield s
-    for t in ('30,35', '10'):
-        for s in type_line(t):
-            yield s
+    yield ST(1)
+    for s in type_line('30,35'):
+        yield s
+    yield ST(2)
+    for s in type_line('10'):
+        yield s
     yield 0.5
     finish_cmd()
     d.recompute()
@@ -398,24 +722,34 @@ def sc_check():
     w = Draft.make_wire([V(150, 0, 0), V(200, 0, 0), V(200, 40, 0), V(155, 40, 0)])
     d.recompute()
     fit()
-    yield 1.5
+    yield ('focus', 'work')
     select(w)
-    Gui.runCommand('DXF_ProfileCheck')
-    yield 6.0
+    yield 1.0
+    yield ST(1)
+    for s in press('DXF_ProfileCheck'):
+        yield s
+    yield ('focus', 'view')
+    yield ST(2)
+    yield ST(3)
+    yield 1.0
     for n in ('ProfileCheck', w.Name):
         if d.getObject(n) is not None:
             d.removeObject(n)
     d.recompute()
     fit()
-    yield 0.5
 
 
 def sc_tosketch():
     d = S['draw']
+    yield ('focus', 'work')
     select(S['profile'], S['circle'])
-    yield 1.5
-    Gui.runCommand('DXF_ToSketch')
-    yield 2.0
+    yield 1.0
+    yield ST(1)
+    for s in press('DXF_ToSketch'):
+        yield s
+    yield 1.0
+    yield ST(2)
+    yield ('focus', 'view')
     sks = [o for o in d.Objects if o.TypeId == 'Sketcher::SketchObject']
     S['sketch'] = sks[-1] if sks else None
     for o in (S['profile'], S['circle']):
@@ -423,7 +757,7 @@ def sc_tosketch():
     Gui.Selection.clearSelection()
     if S['sketch'] is not None:
         S['sketch'].ViewObject.LineColor = (0.9, 0.2, 0.9)
-    yield 3.0
+    yield 4.0
     for o in (S['profile'], S['circle']):
         o.ViewObject.Visibility = True
     yield 0.5
@@ -432,6 +766,7 @@ def sc_tosketch():
 def sc_live():
     d = S['draw']
     w = S['profile']
+    yield ('focus', 'view')
     yield 1.0
     pts = list(w.Points)
     for k in range(1, 5):
@@ -439,6 +774,7 @@ def sc_live():
         w.Points = p2
         d.recompute()
         yield 0.5
+    yield ST(1)
     d.recompute()
     fit()
     yield 2.0
@@ -446,10 +782,17 @@ def sc_live():
 
 def sc_hatch():
     fake_form(['Cast iron', 0.0, 45.0])
+    yield ('focus', 'work')
     select(S['profile'])
     yield 1.0
-    Gui.runCommand('DXF_Hatch')
+    yield ST(1)
+    for s in press('DXF_Hatch'):
+        yield s
+    yield ST(2)
+    yield dialog_focus()
     yield 4.0
+    yield ST(3)
+    yield ('focus', 'view')
     S['draw'].recompute()
     Gui.Selection.clearSelection()
     yield 1.0
@@ -457,37 +800,36 @@ def sc_hatch():
 
 def sc_pattern():
     d = S['draw']
-    fake_form(['Cast iron', 0.0, 3.0, 1.5, 40.0])
+    fake_form(['Cast iron', 0.0, 3.0, 1.5, 40.0], 6.0)
     for o in d.Objects:
         if o.Name.startswith('Hatch'):
             o.ViewObject.Visibility = False
-    try:
-        import DxfShop
-        log('probe pattern objs', [(o.Name, o.TypeId, len(o.Shape.Edges), o.Shape.ShapeType) for o in (S['profile'], S['circle'])])
-        f = DxfShop.make_face([S['profile'], S['circle']])
-        log('probe face wires', len(f.Wires), f.Area)
-        t = App.newDocument('PatProbe')
-        DxfShop.pattern([S['profile'], S['circle']], t, 'Cast iron', None, 3.0, 1.5, 40.0)
-        log('probe pattern OK')
-    except Exception:
-        log('probe pattern FAILED', traceback.format_exc())
-    try:
-        App.closeDocument('PatProbe')
-    except Exception:
-        pass
-    App.setActiveDocument(d.Name)
     show_doc(d)
+    yield ('focus', 'work')
     select(S['profile'], S['circle'])
     yield 1.0
-    Gui.runCommand('DXF_PatternMaker')
-    yield 3.5
+    yield ST(1)
+    for s in press('DXF_PatternMaker'):
+        yield s
+    yield ST(2)
+    yield dialog_focus()
+    yield 5.5
     d.recompute()
+    blk = [o for o in d.Objects if o.Name.startswith('PatternBlock')]
+    log('pattern objects', [o.Name for o in d.Objects if o.Name.startswith('Pattern')])
+    yield ST(3)
+    for o in (S['profile'], S['circle']):
+        o.ViewObject.Visibility = False
+    if S.get('sketch') is not None:
+        S['sketch'].ViewObject.Visibility = False
     view('viewIsometric')
     fit()
-    yield 5.0
-    for o in d.Objects:
-        if o.Name.startswith('PatternBlock'):
-            o.ViewObject.Visibility = False
+    yield ('focus', 'view')
+    yield 6.0
+    for o in blk:
+        o.ViewObject.Visibility = False
+    for o in (S['profile'], S['circle']):
+        o.ViewObject.Visibility = True
     view('viewTop')
     fit()
     yield 0.5
@@ -495,10 +837,18 @@ def sc_pattern():
 
 def sc_weight():
     fake_form(['Cast iron', 5.0, 'Plate (thickness)', 25.0])
+    yield ('focus', 'work')
     select(S['profile'], S['circle'])
     yield 1.0
-    Gui.runCommand('DXF_CastingWeight')
-    yield 7.0
+    yield ST(1)
+    for s in press('DXF_CastingWeight'):
+        yield s
+    yield ST(2)
+    yield dialog_focus()
+    yield 5.0
+    yield ST(3)
+    yield ('focus', 'view')
+    yield 3.0
     Gui.Selection.clearSelection()
 
 
@@ -517,7 +867,8 @@ def sc_face():
     view('viewIsometric')
     fit()
     S['body'] = body
-    yield 2.0
+    yield ('focus', 'view')
+    yield 1.5
     top = None
     for i, f in enumerate(body.Shape.Faces):
         if f.normalAt(0, 0).z > 0.99:
@@ -525,32 +876,38 @@ def sc_face():
     tip = body.Tip
     select(tip, sub=top)
     S['topface'] = (tip, top)
+    yield 1.5
+    yield ST(1)
+    for s in press('DXF_DrawOnFace', via_links=True):
+        yield s
     yield 2.0
-    Gui.runCommand('DXF_DrawOnFace')
-    yield 2.5
+    yield ST(2)
+    yield ('focus', 'work')
     for s in type_line('rec'):
         yield s
     for t in ('-30,-20', '@60,40'):
         for s in type_line(t):
             yield s
-    yield 1.5
-    import DxfCmds
-    try:
-        DxfCmds._finish()
-    except Exception as e:
-        log('finish face', e)
-    yield 3.0
+    yield 1.0
+    yield ST(3)
+    for s in press_done():
+        yield s
+    yield 2.0
+    yield ST(4)
     pads = [o for o in d.Objects if o.TypeId == 'PartDesign::Pad']
     if pads:
         pads[-1].Length = 15
         d.recompute()
+    yield ('focus', 'full')
+    yield 2.0
     click_ok_in_task()
-    yield 1.0
+    yield 0.5
     if pads:
         pads[-1].Length = 15
     d.recompute()
     view('viewIsometric')
     fit()
+    yield ('focus', 'view')
     yield 2.0
 
 
@@ -563,9 +920,11 @@ def sc_holes():
         if f.normalAt(0, 0).z > 0.99 and f.BoundBox.ZMin < 25:
             top = 'Face%d' % (i + 1)
     select(tip, sub=top)
+    yield ('focus', 'view')
     yield 1.0
     Gui.runCommand('DXF_DrawOnFace')
     yield 2.0
+    yield ('focus', 'work')
     import DxfCmds
     before = set(o.Name for o in d.Objects)
     bb = tip.Shape.BoundBox
@@ -579,7 +938,7 @@ def sc_holes():
             for s in type_line(t):
                 yield s
         finish_cmd()
-        yield 0.6
+        yield 0.4
     d.recompute()
     circles = [o for o in d.Objects if o.Name not in before and hasattr(o, 'Shape') and o.Shape.Edges]
     if len(circles) < 4:
@@ -597,16 +956,23 @@ def sc_holes():
     except Exception:
         pass
     fake_form([True])
+    yield ST(1)
     select(*circles)
     yield 1.5
-    Gui.runCommand('DXF_Holes')
-    yield 3.5
+    yield ST(2)
+    for s in press('DXF_Holes', via_links=True):
+        yield s
+    yield ST(3)
+    yield dialog_focus()
+    yield 4.0
+    yield ST(4)
     for c in circles:
         if d.getObject(c.Name) is not None:
             c.ViewObject.Visibility = False
     d.recompute()
     view('viewIsometric')
     fit()
+    yield ('focus', 'view')
     yield 2.0
 
 
@@ -617,12 +983,17 @@ def sc_sk2dxf():
     path = os.path.join(OUT, 'pad-sketch.dxf')
     S['skdxf'] = path
     file_dialog_to(path)
+    yield ('focus', 'view')
     if sk is not None:
         select(sk)
         yield 1.5
-        Gui.runCommand('DXF_SketchToDxf')
-        OV[0].say('Saved: pad-sketch.dxf', 4.0)
-    yield 3.0
+        yield ST(1)
+        for s in press('DXF_SketchToDxf', via_links=True):
+            yield s
+        yield ST(2)
+        yield ('focus', 'view')
+        say_result('Saved: pad-sketch.dxf', 5.0)
+    yield 2.0
 
 
 def sc_dxf2sk():
@@ -633,24 +1004,19 @@ def sc_dxf2sk():
         DxfIO.save_dxf(S['draw'], path, [S['profile'], S['circle']])
     except Exception:
         log('save customer dxf', traceback.format_exc())
-    try:
-        t = App.newDocument('ImportProbe')
-        DxfIO.import_as_sketch(S.get('skdxf'), t)
-        log('probe pad-sketch.dxf import OK')
-    except Exception:
-        log('probe pad-sketch.dxf import FAILED', traceback.format_exc())
-    try:
-        App.closeDocument('ImportProbe')
-    except Exception:
-        pass
     App.setActiveDocument(d.Name)
     show_doc(d)
     file_dialog_to(path)
     Gui.Selection.clearSelection()
+    yield ('focus', 'view')
     yield 1.0
     before = set(o.Name for o in d.Objects)
-    Gui.runCommand('DXF_ImportAsSketch')
-    yield 2.0
+    for s in press('DXF_ImportAsSketch', via_links=True):
+        yield s
+    yield ST(1)
+    say_result('File: customer-bracket.dxf', 4.0)
+    yield 1.5
+    yield ST(2)
     new = [o for o in d.Objects if o.Name not in before and o.TypeId == 'Sketcher::SketchObject']
     S['imp'] = new[-1] if new else None
     if S['imp'] is not None:
@@ -658,19 +1024,25 @@ def sc_dxf2sk():
         d.recompute()
         view('viewTop')
         fit()
+    yield ('focus', 'view')
     yield 2.0
 
 
 def sc_edit():
     d = S['part']
     sk = S.get('imp')
+    yield ('focus', 'view')
     if sk is None:
         yield 1.0
         return
     select(sk)
     yield 1.0
-    Gui.runCommand('DXF_EditInDxf')
-    yield 2.5
+    yield ST(1)
+    for s in press('DXF_EditInDxf', via_links=True):
+        yield s
+    yield 2.0
+    yield ST(2)
+    yield ('focus', 'work')
     import DxfCmds
     import Draft
     objs = [d.getObject(n) for n in DxfCmds._session.get('objs', []) if d.getObject(n) is not None]
@@ -680,21 +1052,29 @@ def sc_edit():
     finish_cmd()
     for o in objs:
         try:
-            if o.Shape.Wires and o.Shape.Wires[0].isClosed():
-                Draft.offset(o, V(0, -6, 0), copy=False, delta=V(0, -6, 0))
+            if o.Shape.Wires and o.Shape.Wires[0].isClosed() and o.Shape.Edges and len(o.Shape.Edges) > 1:
+                import DxfShop
+                w2 = DxfShop._offset_wire(o.Shape.Wires[0], 6.0)
+                if hasattr(o, 'Points') and all(e.Curve.TypeId == 'Part::GeomLine' for e in w2.Edges):
+                    o.Points = [v.Point for v in w2.OrderedVertexes]
+                else:
+                    f = d.addObject('Part::Feature', o.Name + '_offset')
+                    f.Shape = w2
+                    o.ViewObject.Visibility = False
+                log('offset ok', o.Name)
         except Exception as e:
             log('offset', e)
     d.recompute()
     yield 2.0
-    try:
-        DxfCmds._finish()
-    except Exception as e:
-        log('finish edit', e)
+    yield ST(3)
+    for s in press_done():
+        yield s
     yield 1.0
     click_ok_in_task()
     d.recompute()
     view('viewTop')
     fit()
+    yield ('focus', 'view')
     yield 2.0
 
 
@@ -704,30 +1084,40 @@ def sc_onpage():
     App.setActiveDocument(d.Name)
     Gui.activateWorkbench('DXFWorkbench')
     keep = [S['profile'], S['circle']]
+    yield ('focus', 'view')
     select(*keep)
     yield 1.0
-    Gui.runCommand('DXF_OnPage')
-    yield 2.0
+    yield ST(1)
+    for s in press('DXF_OnPage', via_links=True):
+        yield s
+    yield 1.5
     pages = [o for o in d.Objects if o.TypeId == 'TechDraw::DrawPage']
+    yield ST(2)
     if pages:
         S['page'] = pages[-1]
         show_page(pages[-1])
-        yield 2.0
+        yield 1.5
         try:
             Gui.SendMsgToActiveView('ViewFit')
         except Exception:
             pass
-    yield 4.0
+    yield ('focus', 'view')
+    yield 3.0
 
 
 def sc_page2dxf():
     pg = S.get('page')
+    yield ('focus', 'view')
     if pg is not None:
         select(pg)
         yield 1.0
-        Gui.runCommand('DXF_PageToDxf')
-        yield 2.5
+        yield ST(1)
+        for s in press('DXF_PageToDxf', via_links=True):
+            yield s
+        yield 2.0
+        yield ST(2)
         fit()
+        yield ('focus', 'view')
     yield 3.0
 
 
@@ -744,6 +1134,7 @@ def sc_cut():
         pass
     view('viewTop')
     fit()
+    yield ('focus', 'work')
     before = set(o.Name for o in d.Objects)
     for s in type_line('pl'):
         yield s
@@ -772,7 +1163,7 @@ def sc_cut():
         App.setActiveDocument(d.Name)
         line = Draft.make_wire([V(-10, 40, 30), V(40, 40, 30), V(40, 60, 30), V(130, 60, 30)])
         d.recompute()
-    yield 1.0
+    yield ST(1)
     try:
         part = S['body'] if S['body'].isValid() else S['body'].Tip
     except Exception:
@@ -783,9 +1174,12 @@ def sc_cut():
             Gui.Selection.addSelection(o)
         except Exception as e:
             log('select failed', e)
-    yield 1.0
-    Gui.runCommand('DXF_CutFromDxf')
-    yield 3.0
+    yield 1.5
+    yield ST(2)
+    for s in press('DXF_CutFromDxf', via_links=True):
+        yield s
+    yield 2.0
+    yield ST(3)
     line.ViewObject.Visibility = False
     grp = [o for o in d.Objects if hasattr(o, 'LiteBase')]
     S['sec'] = grp[-1] if grp else None
@@ -798,22 +1192,27 @@ def sc_cut():
     d.recompute()
     view('viewIsometric')
     fit()
+    yield ('focus', 'view')
     yield 3.0
 
 
 def sc_sec2dxf():
     g = S.get('sec')
     file_dialog_to(os.path.join(OUT, 'section.dxf'))
+    yield ('focus', 'view')
     if g is not None:
         select(g)
         yield 1.0
-        Gui.runCommand('DXF_SectionToDxf')
-        OV[0].say('Saved: section.dxf (cut face + hatch)', 4.0)
+        yield ST(1)
+        for s in press('DXF_SectionToDxf', via_links=True):
+            yield s
+        yield ST(2)
+        say_result('Saved: section.dxf (cut face + hatch)', 5.0)
     yield 3.0
 
 
 def sc_outro():
-    OV[0].show_title('FreeCAD Lite r19\nThank you for watching')
+    yield ('focus', 'full')
     yield 1.0
 
 
@@ -825,11 +1224,26 @@ SCENES = {'intro': sc_intro, 'install': sc_install, 'links': sc_links, 'new': sc
 
 
 # ---------------------------------------------------------------- engine
+GAP = 0.35      # pause between spoken steps
+HOLD = 2.0      # pause on the result at the end of each tool
+
+
 class Runner:
     def __init__(self):
         self.i = -1
         self.gen = None
-        self.t0 = 0.0
+        self.k = 0
+        self.due = 0.0
+
+    def dur(self, k):
+        return DUR.get('%s_%d' % (SCRIPT[self.i]['id'], k), 3.0)
+
+    def start_step(self, k):
+        self.k = k
+        now = time.time()
+        event('step', id=SCRIPT[self.i]['id'], k=k)
+        self.due = now + self.dur(k) + GAP
+        log('STEP', SCRIPT[self.i]['id'], k)
 
     def next_scene(self):
         self.i += 1
@@ -837,37 +1251,68 @@ class Runner:
             self.end()
             return
         sc = SCRIPT[self.i]
-        self.t0 = time.time()
-        timeline.append({'id': sc['id'], 't': self.t0})
-        log('SCENE', sc['id'], self.t0)
-        OV[0].scene(sc)
+        event('scene', id=sc['id'])
+        log('SCENE', sc['id'])
+        self.start_step(0)
         try:
             self.gen = SCENES[sc['id']]()
         except Exception:
             log(traceback.format_exc())
             self.gen = iter(())
-        QtCore.QTimer.singleShot(400, self.step)
+        QtCore.QTimer.singleShot(300, self.step)
 
     def step(self):
         S['last'] = time.time()
         close_modal()
         try:
-            w = next(self.gen)
-            OV[0].place()
-            QtCore.QTimer.singleShot(int(max(0.05, w) * 1000), self.step)
+            while True:
+                w = next(self.gen)
+                if isinstance(w, tuple) and w[0] == 'focus':
+                    event('focus', rect=focus_rect(w[1]))
+                    continue
+                if isinstance(w, tuple) and w[0] == 'step':
+                    k = w[1]
+                    if k <= self.k:
+                        continue
+                    left = self.due - time.time()
+                    if left > 0.02:
+                        self.pending = k
+                        QtCore.QTimer.singleShot(int(left * 1000), self.go_pending)
+                        return
+                    self.start_step(k)
+                    continue
+                break
+            if TOAST[0] is not None and TOAST[0].isVisible():
+                TOAST[0].raise_()
+            if HI[0] is not None:
+                HI[0].raise_()
+            QtCore.QTimer.singleShot(int(max(0.03, w) * 1000), self.step)
             return
         except StopIteration:
             pass
         except Exception:
             log('ERROR in', SCRIPT[self.i]['id'], traceback.format_exc())
-        sc = SCRIPT[self.i]
-        need = DUR.get(sc['id'], 6.0) + 1.0
-        left = need - (time.time() - self.t0)
-        QtCore.QTimer.singleShot(int(max(0.8, left) * 1000), self.next_scene)
+        self.finish_scene()
+
+    def go_pending(self):
+        self.start_step(self.pending)
+        self.step()
+
+    def finish_scene(self):
+        n = len(SCRIPT[self.i]['steps'])
+        left = self.due - time.time()
+        if left > 0.02:
+            QtCore.QTimer.singleShot(int(left * 1000), self.finish_scene)
+            return
+        if self.k < n - 1:          # steps the scene did not mark: play them in order
+            self.start_step(self.k + 1)
+            QtCore.QTimer.singleShot(int((self.due - time.time()) * 1000), self.finish_scene)
+            return
+        QtCore.QTimer.singleShot(int(HOLD * 1000), self.next_scene)
 
     def end(self):
-        timeline.append({'id': 'END', 't': time.time()})
-        json.dump(timeline, open(os.path.join(OUT, 'timeline.json'), 'w'))
+        event('end')
+        json.dump({'events': EVENTS, 'dpr': dpr()}, open(os.path.join(OUT, 'events.json'), 'w'))
         log('DONE')
         QtCore.QTimer.singleShot(1500, lambda: os._exit(0))
 
@@ -875,7 +1320,6 @@ class Runner:
 def start():
     try:
         w = mw()
-        w.setGeometry(0, 0, 1920, 1080)
         w.showMaximized()
         try:
             import LiteCommon as LC
@@ -890,7 +1334,8 @@ def start():
         area = w.findChild(QtGui.QMdiArea)
         if area is not None:
             area.closeAllSubWindows()
-        OV[0] = Overlay()
+        HI[0] = Hi()
+        HI[0].fit()
         closer = QtCore.QTimer(w)
         closer.timeout.connect(close_modal)
         closer.start(1500)
@@ -906,7 +1351,7 @@ def start():
         wd.start(5000)
         S['dog'] = wd
         open(os.path.join(OUT, 'ready'), 'w').write(str(time.time()))
-        log('READY')
+        log('READY dpr', dpr())
         S['runner'] = Runner()
         S['runner'].next_scene()
     except Exception:
