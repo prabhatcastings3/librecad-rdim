@@ -16,18 +16,31 @@ async def edge(text, path):
     import edge_tts
     await edge_tts.Communicate(text, VOICE, rate='-4%').save(path)
 
+import time
 durs = {}
+ok = True
 for sc in SCRIPT:
     p = os.path.join(OUT, sc['id'] + '.mp3')
-    try:
-        asyncio.run(edge(sc['say'], p))
-        assert os.path.getsize(p) > 1000
-    except Exception as e:
-        print('edge-tts failed, espeak:', e)
+    for attempt in range(8):
+        try:
+            asyncio.run(edge(sc['say'], p))
+            assert os.path.getsize(p) > 1000
+            break
+        except Exception as e:
+            print('edge-tts retry', sc['id'], attempt, str(e)[:80])
+            time.sleep(4 + attempt * 4)
+    else:
+        ok = False
+        break
+    time.sleep(1.5)
+if not ok:   # one voice for the whole video: robotic but consistent
+    print('edge-tts unavailable, espeak-ng for all scenes')
+    for sc in SCRIPT:
+        p = os.path.join(OUT, sc['id'] + '.mp3')
         w = p[:-4] + '.wav'
         subprocess.check_call(['espeak-ng', '-v', 'en-gb', '-s', '150', '-w', w, sc['say']])
         subprocess.check_call(['ffmpeg', '-y', '-v', 'error', '-i', w, p])
-    durs[sc['id']] = dur(p)
-    print(sc['id'], round(durs[sc['id']], 1))
+for sc in SCRIPT:
+    durs[sc['id']] = dur(os.path.join(OUT, sc['id'] + '.mp3'))
 json.dump(durs, open(os.path.join(OUT, 'durations.json'), 'w'))
 print('total voice', round(sum(durs.values())), 's')

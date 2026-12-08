@@ -778,6 +778,7 @@ class Runner:
         QtCore.QTimer.singleShot(400, self.step)
 
     def step(self):
+        S['last'] = time.time()
         close_modal()
         try:
             w = next(self.gen)
@@ -817,9 +818,20 @@ def start():
         closer.timeout.connect(close_modal)
         closer.start(1500)
         S['closer'] = closer
+        S['last'] = time.time()
+
+        def dog():
+            if time.time() - S['last'] > 90:
+                log('WATCHDOG: stuck, ending')
+                S['runner'].end()
+        wd = QtCore.QTimer(w)
+        wd.timeout.connect(dog)
+        wd.start(5000)
+        S['dog'] = wd
         open(os.path.join(OUT, 'ready'), 'w').write(str(time.time()))
         log('READY')
-        Runner().next_scene()
+        S['runner'] = Runner()
+        S['runner'].next_scene()
     except Exception:
         log(traceback.format_exc())
         os._exit(3)
