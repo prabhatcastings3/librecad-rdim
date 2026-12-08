@@ -84,6 +84,7 @@ def open_dxf(path):
 def insert_dxf(path, doc, group=None):
     """Insert a DXF into doc. With group, the new objects go into it. Returns the new objects."""
     import importDXF
+    use_doc(doc)
     before = set(o.Name for o in doc.Objects)
     importDXF.insert(path, doc.Name)
     doc.recompute()
@@ -143,8 +144,16 @@ def profile_check(objs, tol=1e-3):
 
 
 # ---------------------------------------------------------------- drawing -> sketch
+def use_doc(doc):
+    """Draft makes new objects in the active document: make doc active first."""
+    if doc is not None and App.ActiveDocument is not doc:
+        App.setActiveDocument(doc.Name)
+    return doc
+
+
 def _temp_sketch(objs):
     import Draft
+    use_doc(objs[0].Document if objs else None)
     tmp = Draft.make_sketch(shapes_only(objs), autoconstraints=True, name='DxfTmp')
     return tmp
 
@@ -264,6 +273,7 @@ def import_as_sketch(path, doc, body=None):
 def sketch_to_drawing(sk):
     """Sketch lines -> Draft objects (for Edit in DXF). Returns the new objects."""
     import Draft
+    use_doc(sk.Document)
     res = Draft.draftify(sk, makeblock=False, delete=False)
     if res is None:
         return []

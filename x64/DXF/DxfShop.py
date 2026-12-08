@@ -38,6 +38,7 @@ def layer_by_name(doc, name):
 def shop_layers(doc):
     """Make the shop layers once (Outline, Centre, Hidden, Dimension, Text, Hatch, Pattern). Returns {name: layer}."""
     import Draft
+    DxfIO.use_doc(doc)
     out = {}
     for name, col, w, style in SHOP_LAYERS:
         ly = layer_by_name(doc, name)
@@ -148,6 +149,7 @@ def hatch(objs, doc, material='Cast iron', spacing=0.0, angle=45.0):
 
 def make_block(objs, doc):
     import Draft
+    DxfIO.use_doc(doc)
     b = Draft.make_block(list(objs))
     doc.recompute()
     return b
@@ -180,6 +182,8 @@ def pattern(objs, doc, material='Cast iron', shrink=None, allowance=0.0, draft=0
             face = face.Faces[0]
     c = face.BoundBox.Center
     face = face.transformGeometry(_scale_about(c, k))
+    if face.ShapeType != 'Face' and face.Faces:
+        face = face.Faces[0]
     prof = doc.addObject('Part::Feature', 'Pattern')
     prof.Shape = face
     _pattern_props(prof, material, shrink, allowance, draft)
