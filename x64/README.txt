@@ -16,6 +16,10 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r16 (8 Dec 2026)  - add-on update (or press Check for Update at the bottom right)
+- Cut Face to Me fixed for stepped cut lines: turns about the long legs of the line you drew
+  (e.g. a vertical cut turns about the vertical axis), never tips over on a short step; no roll
+
 1.1.4-r15 (7 Dec 2026)  - add-on update (or press Check for Update at the bottom right)
 - Cut Face to Me (3D Section bar): one click turns the piece(s) so the cut face looks straight at you in the
   current view; two pieces go side by side. Click one piece first to turn only that one. The Section Face hatch

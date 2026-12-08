@@ -246,27 +246,59 @@ def move_pieces(grp, objs, vec):
     return objs
 
 
+def main_cut_dir(grp):
+    """Main direction of the drawn cut line: the direction with the most drawn length
+    (a stepped line is judged by its long legs, not its short steps)."""
+    d = App.Vector(grp.LiteDir)
+    d.normalize()
+    pts = [App.Vector(q) for q in grp.LitePts]
+    groups = []   # [unit dir, total length]
+    for a, b in zip(pts, pts[1:]):
+        v = b - a
+        v = v - d * v.dot(d)
+        L = v.Length
+        if L < 1e-9:
+            continue
+        v.normalize()
+        for gr in groups:
+            if abs(gr[0].dot(v)) > math.cos(math.radians(5)):
+                gr[1] += L
+                break
+        else:
+            groups.append([v, L])
+    if not groups:
+        raise RuntimeError('the cut line has no length.')
+    return max(groups, key=lambda gr: gr[1])[0]
+
+
 def cut_normal(grp, o):
-    """Outward normal of the piece's biggest cut face, as the piece sits now (None if not found)."""
+    """Outward normal of the piece's main cut (square to the long legs of the drawn line),
+    as the piece sits now. None if the piece has no cut face that way."""
+    d = App.Vector(grp.LiteDir)
+    d.normalize()
+    m = main_cut_dir(grp)
+    n0 = m.cross(d)
+    n0.normalize()
     wall = grp.Document.getObject(grp.Name + '_Wall')
     sh = o.Shape.copy()
     sh.Placement = App.Placement()
-    best, area = None, 0.0
+    score = 0.0
     for f in sh.Faces:
         try:
-            if f.Surface.__class__.__name__ != 'Plane' or f.Area <= area:
+            if f.Surface.__class__.__name__ != 'Plane':
                 continue
-            if wall is not None:
-                p = Part.Vertex(f.CenterOfMass)
-                if p.distToShape(wall.Shape)[0] > 1e-3:
-                    continue
+            if wall is not None and Part.Vertex(f.CenterOfMass).distToShape(wall.Shape)[0] > 1e-3:
+                continue
             u0, u1, v0, v1 = f.ParameterRange
-            best, area = App.Vector(f.normalAt((u0 + u1) / 2, (v0 + v1) / 2)), f.Area
+            fn = App.Vector(f.normalAt((u0 + u1) / 2, (v0 + v1) / 2))
+            if abs(fn.dot(n0)) > 0.99:
+                score += f.Area * (1 if fn.dot(n0) > 0 else -1)
         except Exception:
             pass
-    if best is None:
+    if abs(score) < 1e-9:
         return None
-    return o.Placement.Rotation.multVec(best)
+    n = n0 if score > 0 else n0 * -1.0
+    return o.Placement.Rotation.multVec(n)
 
 
 def face_to_me(grp, objs, view_dir, about='piece'):
@@ -280,7 +312,17 @@ def face_to_me(grp, objs, view_dir, about='piece'):
         n = cut_normal(grp, o)
         if n is None:
             continue
-        r = App.Placement(App.Vector(), App.Rotation(n, to_me), c)
+        ax = o.Placement.Rotation.multVec(main_cut_dir(grp))   # turn about the long legs of the cut line
+        nn = n - ax * n.dot(ax)
+        tt = to_me - ax * to_me.dot(ax)
+        if nn.Length < 1e-9 or tt.Length < 1e-9:
+            rot = App.Rotation(n, to_me)
+        else:
+            nn.normalize()
+            tt.normalize()
+            ang = math.degrees(math.atan2(nn.cross(tt).dot(ax), nn.dot(tt)))
+            rot = App.Rotation(ax, ang)
+        r = App.Placement(App.Vector(), rot, c)
         o.Placement = r.multiply(o.Placement)
         done.append(o)
     if done:

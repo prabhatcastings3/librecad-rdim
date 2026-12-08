@@ -368,6 +368,29 @@ except Exception as e:
     traceback.print_exc()
     check('cut face to me r15', False, e)
 
+# r16: Cut Face to Me on a stepped cut turns about the long legs (not the short step)
+try:
+    import LineSection3D as LS
+    d10 = App.newDocument('facestep')
+    b10 = d10.addObject('Part::Box', 'B10')
+    b10.Length, b10.Width, b10.Height = 100, 50, 100
+    d10.recompute()
+    pts10 = [V(30, 0, -10), V(30, 0, 10), V(70, 0, 10), V(70, 0, 110)]   # long vertical legs, 40 mm step
+    g10 = LS.make(b10, pts10, V(0, 1, 0))
+    check('r16 main dir = long legs', abs(abs(LS.main_cut_dir(g10).z) - 1) < 1e-9, LS.main_cut_dir(g10))
+    ps10 = LS.pieces(g10)
+    LS.face_to_me(g10, ps10, V(0, 1, 0))
+    ok = True
+    for o in ps10:
+        r = o.Placement.Rotation
+        ok = ok and (r.multVec(V(0, 0, 1)) - V(0, 0, 1)).Length < 1e-6   # vertical stays vertical (turned about Z only)
+        n = LS.cut_normal(g10, o)
+        ok = ok and n is not None and (n - V(0, -1, 0)).Length < 1e-6
+    check('r16 stepped cut turns about vertical, face looks at you', ok, [o.Placement for o in ps10])
+except Exception as e:
+    traceback.print_exc()
+    check('cut face to me r16', False, e)
+
 # r13: toolbars shrink to fit one line
 try:
     check('r13 fit picks first that fits', LC.pick_level([1400, 1200, 1000, 900], 1100) == 2)
