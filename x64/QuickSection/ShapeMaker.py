@@ -675,7 +675,10 @@ def ribbed_block(doc, made=None, **vals):
         setattr(o, k, int(x) if k == 'Grooves' else float(x))
     doc.recompute()
     _check(o, 'The ribbed block')
-    bb = o.Shape.BoundBox
+    try:
+        bb = o.Shape.optimalBoundingBox()
+    except Exception:
+        bb = o.Shape.BoundBox
     return o, ['Ribbed block %.0f x %.0f x %.0f mm, %d groove(s), volume %.0f mm3'
                % (bb.XLength, bb.YLength, bb.ZLength, int(v['Grooves']), o.Shape.Volume)]
 

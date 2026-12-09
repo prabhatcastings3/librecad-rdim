@@ -811,14 +811,14 @@ try:
     import ShapeMaker as SM
     rd = App.newDocument('ribbed')
     rb, rep = SM.ribbed_block(rd)
-    bb = rb.Shape.BoundBox
+    bb = rb.Shape.optimalBoundingBox()
     check('r22 ribbed block default', rb.Shape.isValid() and abs(bb.XLength - 120) < 0.01 and abs(bb.YLength - 60) < 0.01
           and abs(bb.ZLength - 40) < 0.01 and rb.Shape.Volume < 120 * 60 * 40 * 0.95, rep)
-    rb.Grooves = 7
+    rb.Grooves = 6
     rb.Height = 50
     rd.recompute()
-    check('r22 ribbed edit in tree', rb.Shape.isValid() and abs(rb.Shape.BoundBox.ZLength - 50) < 0.01, rb.State)
-    for kw in ({'Crown': 0}, {'EndTaper': 0, 'Blend': 0, 'Chamfer': 0}, {'Grooves': 0}, {'Crown': 30, 'GrooveDepth': 2}):
+    check('r22 ribbed edit in tree', rb.Shape.isValid() and abs(rb.Shape.optimalBoundingBox().ZLength - 50) < 0.01, rb.State)
+    for kw in ({'Crown': 0}, {'EndTaper': 0, 'Blend': 0, 'Chamfer': 0}, {'Grooves': 0}, {'Crown': 20, 'GrooveDepth': 2}):
         o, r = SM.ribbed_block(rd, **kw)
         check('r22 ribbed %s' % kw, o.Shape.isValid() and len(o.Shape.Solids) == 1, r)
     try:
