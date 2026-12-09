@@ -805,5 +805,93 @@ except Exception as e:
     traceback.print_exc()
     check('shape maker r21', False, e)
 
+
+# ---------- r22 Shape Maker made easy ----------
+try:
+    import ShapeMaker as SM
+    rd = App.newDocument('ribbed')
+    rb, rep = SM.ribbed_block(rd)
+    bb = rb.Shape.BoundBox
+    check('r22 ribbed block default', rb.Shape.isValid() and abs(bb.XLength - 120) < 0.01 and abs(bb.YLength - 60) < 0.01
+          and abs(bb.ZLength - 40) < 0.01 and rb.Shape.Volume < 120 * 60 * 40 * 0.95, rep)
+    rb.Grooves = 7
+    rb.Height = 50
+    rd.recompute()
+    check('r22 ribbed edit in tree', rb.Shape.isValid() and abs(rb.Shape.BoundBox.ZLength - 50) < 0.01, rb.State)
+    for kw in ({'Crown': 0}, {'EndTaper': 0, 'Blend': 0, 'Chamfer': 0}, {'Grooves': 0}, {'Crown': 30, 'GrooveDepth': 2}):
+        o, r = SM.ribbed_block(rd, **kw)
+        check('r22 ribbed %s' % kw, o.Shape.isValid() and len(o.Shape.Solids) == 1, r)
+    try:
+        SM.ribbed_block(rd, Grooves=20)
+        check('r22 grooves do not fit refused', False)
+    except SM.UserError as e:
+        check('r22 grooves do not fit refused', 'do not fit' in str(e), e)
+    # auto-fix: profile with a 0.3 mm gap
+    gp = [V(0, 0, 40), V(100, 0, 40), V(100, 0, 52), V(0, 0, 52), V(0, 0, 40.3)]
+    gprof = rd.addObject('Part::Feature', 'GapProfile')
+    gprof.Shape = Part.makePolygon(gp)
+    w, n, big = SM.close_gaps(gprof.Shape.Edges)
+    check('r22 close 0.3 mm gap', w.isClosed() and n == 1 and abs(big - 0.3) < 1e-6, (n, big))
+    tr, rep = SM.turned(rd, gprof, 'Longest straight edge', None, 360, None, 'Add to it', 0, 0, 0, False)
+    check('r22 turned with auto-fix', tr.Shape.isValid() and any('Auto-fix' in x for x in rep), rep)
+    bad = rd.addObject('Part::Feature', 'BigGap')
+    bad.Shape = Part.makePolygon([V(0, 0, 0), V(50, 0, 0), V(50, 0, 20), V(0, 0, 20), V(0, 0, 3)])
+    try:
+        SM.close_gaps(bad.Shape.Edges)
+        check('r22 big gap named', False)
+    except SM.UserError as e:
+        check('r22 big gap named', '3.00 mm' in str(e), e)
+    # presets
+    SM.save_preset('Test Tool', 'Rib block 120', {'Length': 120.0, 'Grooves': 5})
+    check('r22 preset saved', 'Rib block 120' in SM.list_presets('Test Tool')
+          and SM.load_preset('Test Tool', 'Rib block 120')['Grooves'] == 5)
+    SM.delete_preset('Test Tool', 'Rib block 120')
+    check('r22 preset deleted', 'Rib block 120' not in SM.list_presets('Test Tool'))
+    # dialogs build without a window (offscreen Qt)
+    try:
+        from PySide import QtGui
+        qa = QtGui.QApplication.instance() or QtGui.QApplication([])
+        have_qt = True
+    except Exception as e:
+        print('r22 dialogs skipped (no Qt): %s' % e)
+        have_qt = False
+    if have_qt:
+        App.setActiveDocument(rd.Name)
+        n0 = len(rd.Objects)
+        SM.run_ribbed()
+        fm = SM._OPEN[-1]
+        check('r22 ribbed dialog preview', fm.ok.isEnabled() and 'Preview OK' in fm.status.text(), fm.status.text())
+        fm.set_vals({'Grooves': 30})
+        fm.preview()
+        check('r22 ribbed dialog red message', not fm.ok.isEnabled() and 'do not fit' in fm.status.text(), fm.status.text())
+        fm.set_vals({'Grooves': 3})
+        fm.accept()
+        check('r22 ribbed dialog OK keeps part', len(rd.Objects) == n0 + 1 and fm not in SM._OPEN, len(rd.Objects) - n0)
+        SM.run_turned()
+        ft = SM._OPEN[-1]
+        check('r22 turned asks to pick', ft.picking == 'prof' and 'profile' in ft.status.text(), ft.status.text())
+        ft.pbtn['prof'].setChecked(False)
+        ft.set_pick('prof', [(gprof, [])])
+        ft.w['width'].setValue(40)
+        ft.w['below'].setValue(25)
+        ft.preview()
+        check('r22 turned dialog with pick', ft.ok.isEnabled(), ft.status.text())
+        ft.reject()
+        b3 = rd.addObject('Part::Box', 'Blk3')
+        b3.Length, b3.Width, b3.Height = 50, 30, 20
+        rd.recompute()
+        two3 = ['Face%d' % (i + 1) for i, f in enumerate(b3.Shape.Faces)
+                if abs(f.normalAt(0, 0).z - 1) < 1e-6 or abs(f.normalAt(0, 0).x - 1) < 1e-6]
+        SM.run_blend()
+        fb = SM._OPEN[-1]
+        fb.pbtn['join'].setChecked(False)
+        fb.set_pick('join', [(b3, two3)])
+        fb.preview()
+        check('r22 blend safe size', fb.ok.isEnabled() and 'max' in fb.status.text(), fb.status.text())
+        fb.reject()
+except Exception as e:
+    traceback.print_exc()
+    check('shape maker r22', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

@@ -16,6 +16,18 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r22 (9 Dec 2026)  - add-on update (or Check for Update)
+  Shape Maker made easier:
+  - Shape Maker button opens a start window with big picture buttons.
+  - New Ribbed Block: type sizes only, no sketch (length, width, height, round
+    top, grooves, pitch, groove width and depth, end taper, blend, chamfer).
+    Sizes stay editable in the tree.
+  - Every tool has numbered steps with Pick buttons: press Pick, click in 3D.
+    No need to select before opening, no Ctrl+click. The 3D view stays usable.
+  - Auto-fix: gaps up to 0.5 mm in a profile are closed by themselves; a bigger
+    gap is named with its size and place. Curve Blend uses a safe size by itself.
+  - Presets: save your numbers under a name and load them again with one click.
+
 1.1.4-r21 (8 Dec 2026)  - add-on update (or Check for Update)
   New Shape Maker button on the Lite toolbar (next to Fillet, Chamfer):
   - Turned Profile: select a closed half profile (+ axis line, + block or part).

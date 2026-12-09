@@ -161,7 +161,10 @@ class _SMCmd:
 
 
 Gui.addCommand('Part_LiteShapeMaker', _SMCmd('menu', 'Shape Maker',
-               'Shape Maker: Turned Profile, Taper Face, Curve Blend, Profile Loft, 2 or 3 Views to 3D',
+               'Shape Maker: Ribbed Block, Turned Profile, Taper Face, Curve Blend, Profile Loft, 2 or 3 Views to 3D',
+               os.path.join(_HERE, 'shapemaker.svg')))
+Gui.addCommand('Part_LiteRibbed', _SMCmd('run_ribbed', 'Ribbed Block',
+               'Ribbed Block: type sizes only (no sketch): round top, grooves, tapered ends, blend, chamfer',
                os.path.join(_HERE, 'shapemaker.svg')))
 Gui.addCommand('Part_LiteTurned', _SMCmd('run_turned', 'Turned Profile',
                'Turned Profile: select a half profile (+ axis line, + block or part), get the turned shape', 'Part_Revolve'))
