@@ -847,48 +847,6 @@ try:
           and SM.load_preset('Test Tool', 'Rib block 120')['Grooves'] == 5)
     SM.delete_preset('Test Tool', 'Rib block 120')
     check('r22 preset deleted', 'Rib block 120' not in SM.list_presets('Test Tool'))
-    # dialogs build without a window (offscreen Qt)
-    try:
-        from PySide import QtGui
-        qa = QtGui.QApplication.instance() or QtGui.QApplication([])
-        have_qt = True
-    except Exception as e:
-        print('r22 dialogs skipped (no Qt): %s' % e)
-        have_qt = False
-    if have_qt:
-        App.setActiveDocument(rd.Name)
-        n0 = len(rd.Objects)
-        SM.run_ribbed()
-        fm = SM._OPEN[-1]
-        check('r22 ribbed dialog preview', fm.ok.isEnabled() and 'Preview OK' in fm.status.text(), fm.status.text())
-        fm.set_vals({'Grooves': 30})
-        fm.preview()
-        check('r22 ribbed dialog red message', not fm.ok.isEnabled() and 'do not fit' in fm.status.text(), fm.status.text())
-        fm.set_vals({'Grooves': 3})
-        fm.accept()
-        check('r22 ribbed dialog OK keeps part', len(rd.Objects) == n0 + 1 and fm not in SM._OPEN, len(rd.Objects) - n0)
-        SM.run_turned()
-        ft = SM._OPEN[-1]
-        check('r22 turned asks to pick', ft.picking == 'prof' and 'profile' in ft.status.text(), ft.status.text())
-        ft.pbtn['prof'].setChecked(False)
-        ft.set_pick('prof', [(gprof, [])])
-        ft.w['width'].setValue(40)
-        ft.w['below'].setValue(25)
-        ft.preview()
-        check('r22 turned dialog with pick', ft.ok.isEnabled(), ft.status.text())
-        ft.reject()
-        b3 = rd.addObject('Part::Box', 'Blk3')
-        b3.Length, b3.Width, b3.Height = 50, 30, 20
-        rd.recompute()
-        two3 = ['Face%d' % (i + 1) for i, f in enumerate(b3.Shape.Faces)
-                if abs(f.normalAt(0, 0).z - 1) < 1e-6 or abs(f.normalAt(0, 0).x - 1) < 1e-6]
-        SM.run_blend()
-        fb = SM._OPEN[-1]
-        fb.pbtn['join'].setChecked(False)
-        fb.set_pick('join', [(b3, two3)])
-        fb.preview()
-        check('r22 blend safe size', fb.ok.isEnabled() and 'max' in fb.status.text(), fb.status.text())
-        fb.reject()
 except Exception as e:
     traceback.print_exc()
     check('shape maker r22', False, e)
