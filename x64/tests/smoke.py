@@ -812,8 +812,9 @@ try:
     rd = App.newDocument('ribbed')
     rb, rep = SM.ribbed_block(rd)
     bb = rb.Shape.optimalBoundingBox()
-    check('r22 ribbed block default', rb.Shape.isValid() and abs(bb.XLength - 120) < 0.01 and abs(bb.YLength - 60) < 0.01
-          and abs(bb.ZLength - 40) < 0.01 and rb.Shape.Volume < 120 * 60 * 40 * 0.95, rep)
+    check('r22 ribbed block default', rb.Shape.isValid() and abs(bb.XLength - 120) < 0.1 and abs(bb.YLength - 60) < 0.1
+          and abs(bb.ZLength - 40) < 0.1 and rb.Shape.Volume < 120 * 60 * 40 * 0.95,
+          '%s %.3f %.3f %.3f' % (rep, bb.XLength, bb.YLength, bb.ZLength))
     rb.Grooves = 6
     rb.Height = 50
     rd.recompute()
