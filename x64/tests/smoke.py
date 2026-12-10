@@ -704,8 +704,8 @@ try:
     except RuntimeError:
         check('r14 typed needs first point', True)
     # toolbar size choice + update helpers
-    check('r14 size levels', LC.size_level('Auto', False) is None and LC.size_level('Small', False) == 4
-          and LC.size_level('Icons only', True) == 5)
+    check('r14 size levels', LC.size_level('Auto', False) is None and LC.size_level('Small', False) == 5
+          and LC.size_level('Icons only', True) == 6)
     check('r14 newer version', LC.newer('1.1.4-r15', '1.1.4-r14') and not LC.newer('1.1.4-r9', '1.1.4-r14'))
     zp = os.path.join(tempfile.gettempdir(), 'addon_test.zip')
     root = tempfile.mkdtemp()
