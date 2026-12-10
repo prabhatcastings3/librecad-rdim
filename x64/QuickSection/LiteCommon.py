@@ -8,7 +8,7 @@ import time
 import traceback
 import FreeCAD as App
 
-LITE_VERSION = "1.1.4-r24"
+LITE_VERSION = "1.1.4-r25"
 
 
 def num(q, default=0.0):
@@ -221,9 +221,13 @@ def shapes_of(view):
 
 # ---------------------------------------------------------------- toolbars fit in one line
 # (icon px, style, font pt): biggest first; the first that fits the window width is used.
-ICON_LEVELS = ((26, 'under', 0), (22, 'under', 8), (20, 'under', 7.5), (18, 'under', 7),
-               (16, 'under', 6.5), (20, 'icon', 0), (16, 'icon', 0))
-TEXT_LEVELS = ((0, 'text', 0), (0, 'text', 8), (0, 'text', 7.5), (0, 'text', 7), (0, 'text', 6.5), (0, 'text', 6))
+# r25: bigger buttons; Auto never goes below MIN_AUTO - buttons that do not fit go to a
+# second row right under their bar (no hidden buttons behind the >> arrow).
+ICON_LEVELS = ((32, 'under', 9.5), (28, 'under', 9), (26, 'under', 8.5), (24, 'under', 8),
+               (22, 'under', 7.5), (20, 'under', 7), (20, 'icon', 0), (16, 'icon', 0))
+TEXT_LEVELS = ((0, 'text', 10), (0, 'text', 9.5), (0, 'text', 9), (0, 'text', 8.5), (0, 'text', 8),
+               (0, 'text', 7.5), (0, 'text', 7))
+MIN_AUTO = 3
 FIT_BARS = ('LiteToolbar', 'LiteDrawingToolbar', 'LiteSectionBar', 'Custom_Lite', 'Custom_LiteDrawing')
 
 
@@ -260,7 +264,7 @@ def _apply_level(tb, lvl):
 
 
 SIZES = ('Auto', 'Large', 'Medium', 'Small', 'Icons only')
-_SIZE_LEVEL = {'Large': (0, 0), 'Medium': (2, 2), 'Small': (4, 4), 'Icons only': (6, 5)}  # (icon bars, text bars)
+_SIZE_LEVEL = {'Large': (0, 0), 'Medium': (3, 3), 'Small': (5, 5), 'Icons only': (6, 6)}  # (icon bars, text bars)
 
 
 def _prefs():
@@ -305,9 +309,158 @@ def _size_menu(tb):
     tb.customContextMenuRequested.connect(show)
 
 
+_ORIG = {}
+
+
+def _groups(acts):
+    """Split a bar's actions at its separators: [[a, a], [sep, a, a], ...]."""
+    out = [[]]
+    for a in acts:
+        if a.isSeparator() and out[-1]:
+            out.append([a])
+        else:
+            out[-1].append(a)
+    return [g for g in out if g]
+
+
+def _more_bar(tb, k=1, make=True):
+    """Extra row k (1, 2, ...) under a Lite bar (made on first need, right under row k-1)."""
+    from PySide import QtGui
+    win = tb.parentWidget()
+    base = tb.objectName()
+    name = base + '_More' + ('' if k == 1 else str(k))
+    if win is None:
+        return None
+    for b in win.findChildren(QtGui.QToolBar, name):
+        return b
+    if not make:
+        return None
+    above = tb if k == 1 else _more_bar(tb, k - 1)
+    more = QtGui.QToolBar(tb.windowTitle() + ' (more)', win)
+    more.setObjectName(name)
+    more.setProperty('liteMoreOf', base)
+    nxt = None
+    try:
+        y = above.geometry().y()
+        for o in win.findChildren(QtGui.QToolBar):
+            if o in (above, more) or win.toolBarArea(o) != win.toolBarArea(tb) or not o.isVisible():
+                continue
+            if o.geometry().y() > y + 2 and (nxt is None or o.geometry().y() < nxt.geometry().y()):
+                nxt = o
+    except Exception:
+        nxt = None
+    if nxt is not None:
+        win.insertToolBar(nxt, more)
+        win.insertToolBarBreak(more)
+        try:
+            if not win.toolBarBreak(nxt):
+                win.insertToolBarBreak(nxt)
+        except Exception:
+            pass
+    else:
+        win.addToolBarBreak(win.toolBarArea(tb))
+        win.addToolBar(win.toolBarArea(tb), more)
+    return more
+
+
+def _extra_bars(tb):
+    out = []
+    k = 1
+    while True:
+        b = _more_bar(tb, k, make=False)
+        if b is None:
+            return out
+        out.append(b)
+        k += 1
+
+
+def _width(tb):
+    try:
+        tb.layout().invalidate()
+        tb.layout().activate()
+    except Exception:
+        pass
+    tb.adjustSize()
+    return tb.sizeHint().width()
+
+
+def wrap_toolbar(tb, avail):
+    """Keep every button visible: the bar fills its row group by group (related buttons stay
+    together); the rest goes to extra rows right under it. Returns the number of extra rows."""
+    key = tb.objectName() or tb.windowTitle()
+    if key not in _ORIG:
+        _ORIG[key] = list(tb.actions())
+    orig = _ORIG[key]
+    extras = _extra_bars(tb)
+    for b in extras:
+        for a in list(b.actions()):
+            b.removeAction(a)
+    for a in list(tb.actions()):
+        tb.removeAction(a)
+    rows = [tb]
+    cur = tb
+    for g in _groups(orig):
+        acts = list(g)
+        if cur.actions() and acts and acts[0].isSeparator():
+            pass
+        elif not cur.actions():
+            acts = [a for a in acts if not a.isSeparator()] if acts and acts[0].isSeparator() else acts
+        for a in acts:
+            cur.addAction(a)
+        if _width(cur) <= avail or len(cur.actions()) == len(acts):
+            if _width(cur) <= avail:
+                continue
+            # one group alone is too wide: split it button by button
+            for a in acts:
+                cur.removeAction(a)
+            for a in acts:
+                if a.isSeparator() and not cur.actions():
+                    continue
+                cur.addAction(a)
+                if _width(cur) > avail and len([x for x in cur.actions() if not x.isSeparator()]) > 1:
+                    cur.removeAction(a)
+                    cur = _next_row(tb, rows)
+                    if not a.isSeparator():
+                        cur.addAction(a)
+            continue
+        # group does not fit on this row: start the next row with it
+        for a in acts:
+            cur.removeAction(a)
+        cur = _next_row(tb, rows)
+        for a in acts:
+            if a.isSeparator() and not cur.actions():
+                continue
+            cur.addAction(a)
+        if _width(cur) > avail:
+            for a in acts:
+                cur.removeAction(a)
+            for a in acts:
+                if a.isSeparator():
+                    continue
+                cur.addAction(a)
+                if _width(cur) > avail and len(cur.actions()) > 1:
+                    cur.removeAction(a)
+                    cur = _next_row(tb, rows)
+                    cur.addAction(a)
+    used = rows[1:]
+    for b in _extra_bars(tb):
+        b.setVisible(b in used and bool(b.actions()))
+    return len(used)
+
+
+def _next_row(tb, rows):
+    b = _more_bar(tb, len(rows))
+    b.setToolButtonStyle(tb.toolButtonStyle())
+    b.setIconSize(tb.iconSize())
+    b.setStyleSheet(tb.styleSheet())
+    b.show()
+    rows.append(b)
+    return b
+
+
 def fit_toolbar(tb, avail=None):
-    """Make the bar's icons / text smaller, step by step, until the whole bar fits in one line
-    (or the size chosen with right-click on the bar)."""
+    """Biggest buttons that fit; with Auto never below a readable size - the buttons that do not
+    fit go to a second row under the bar. Right-click a bar to pick a fixed size."""
     try:
         if tb is None or not tb.isVisible():
             return None
@@ -323,13 +476,26 @@ def fit_toolbar(tb, avail=None):
         levels = TEXT_LEVELS if textonly else ICON_LEVELS
         fixed = size_level(toolbar_size(), textonly)
         if fixed is not None:
-            fixed = min(fixed, len(levels) - 1)
-            _apply_level(tb, levels[fixed])
-            return fixed
-        for i, lvl in enumerate(levels):
-            if _apply_level(tb, lvl) <= avail:
-                return i
-        return len(levels) - 1
+            lvl = min(fixed, len(levels) - 1)
+        else:
+            lvl = MIN_AUTO
+            key = tb.objectName() or tb.windowTitle()
+            for i in range(MIN_AUTO + 1):
+                _apply_level(tb, levels[i])
+                if key in _ORIG:      # measure with every button back on the bar
+                    for b in _extra_bars(tb):
+                        for x in list(b.actions()):
+                            b.removeAction(x)
+                    for x in list(tb.actions()):
+                        tb.removeAction(x)
+                    tb.addActions(_ORIG[key])
+                w = _width(tb)
+                if w <= avail:
+                    lvl = i
+                    break
+        _apply_level(tb, levels[lvl])
+        wrap_toolbar(tb, avail)
+        return lvl
     except Exception as e:
         log('fit_toolbar: %s' % e)
         return None
@@ -342,6 +508,8 @@ def fit_all_toolbars(win=None):
         if win is None:
             return
         for tb in win.findChildren(QtGui.QToolBar):
+            if tb.property('liteMoreOf'):
+                continue
             if tb.objectName() in FIT_BARS or tb.windowTitle() in ('Lite', 'Lite Drawing', 'Lite 3D Section'):
                 fit_toolbar(tb, win.width() - 16)
     except Exception as e:

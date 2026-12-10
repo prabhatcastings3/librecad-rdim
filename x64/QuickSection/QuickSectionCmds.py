@@ -194,13 +194,13 @@ class _ShopCmd:
 
 Gui.addCommand('Part_LiteShopTools', _ShopCmd('menu', 'Shop Tools',
                'Shop Tools: Close Outline, Bore from Section, Fit Limits, Auto Balloon, Operation Sheet, Raw Casting, Batch Export',
-               'Std_Tool5'))
+               os.path.join(_HERE, 'shoptools.svg')))
 for _c, _t, _tip, _ic, _fn in (
-        ('Part_LiteCloseOutline', 'Close Outline', 'Close gaps in a PDF / DXF view so it can become 3D', 'Sketcher_CloseShape', 'run_close'),
-        ('Part_LiteBore', 'Bore from Section', 'Section view + centre line -> turned bore cut into the part', 'Part_Revolve', 'run_bore'),
-        ('TechDraw_LiteFit', 'Fit Limits', 'Type 80 F7: limits shown, put on a dimension', 'TechDraw_Dimension', 'run_fit'),
-        ('TechDraw_LiteBalloon', 'Auto Balloon', 'Number every dimension + inspection sheet (Excel, PDF)', 'TechDraw_Balloon', 'run_balloon'),
-        ('Part_LiteOpSheet', 'Operation Sheet', 'Machining steps from the part, as a PDF for the operator', 'Std_DlgMacroExecute', 'run_opsheet'),
-        ('Part_LiteRawCasting', 'Raw Casting', 'Add allowance on machined faces, as-cast weight', 'Part_Thickness', 'run_raw'),
-        ('TechDraw_LiteBatchExport', 'Batch Export', 'Every page to PDF and DXF, named by part number', 'TechDraw_ExportPageDXF', 'run_export')):
+        ('Part_LiteCloseOutline', 'Close Outline', 'Close gaps in a PDF / DXF view so it can become 3D', os.path.join(_HERE, 'closeoutline.svg'), 'run_close'),
+        ('Part_LiteBore', 'Bore from Section', 'Section view + centre line -> turned bore cut into the part', os.path.join(_HERE, 'bore.svg'), 'run_bore'),
+        ('TechDraw_LiteFit', 'Fit Limits', 'Type 80 F7: limits shown, put on a dimension', os.path.join(_HERE, 'fit.svg'), 'run_fit'),
+        ('TechDraw_LiteBalloon', 'Auto Balloon', 'Number every dimension + inspection sheet (Excel, PDF)', os.path.join(_HERE, 'balloon.svg'), 'run_balloon'),
+        ('Part_LiteOpSheet', 'Operation Sheet', 'Machining steps from the part, as a PDF for the operator', os.path.join(_HERE, 'opsheet.svg'), 'run_opsheet'),
+        ('Part_LiteRawCasting', 'Raw Casting', 'Add allowance on machined faces, as-cast weight', os.path.join(_HERE, 'rawcasting.svg'), 'run_raw'),
+        ('TechDraw_LiteBatchExport', 'Batch Export', 'Every page to PDF and DXF, named by part number', os.path.join(_HERE, 'batchexport.svg'), 'run_export')):
     Gui.addCommand(_c, _ShopCmd(_fn, _t, _tip, _ic))

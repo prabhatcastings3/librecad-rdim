@@ -16,6 +16,15 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r25 (10 Dec 2026)  - add-on update (or Check for Update)
+  Toolbars:
+  - Bigger buttons (up to 32 px icons, 9.5 pt text) when the window has room.
+  - No more hidden buttons behind the >> arrow: buttons that do not fit go to a second
+    row right under their own toolbar. Buttons never get smaller than a readable size
+    in Auto. Right-click a Lite toolbar to choose Large / Medium / Small / Icons only.
+  - The new Shop Tools (Close Outline, Bore from Section, Fit Limits, Auto Balloon,
+    Operation Sheet, Raw Casting, Batch Export) have their own clear icons.
+
 1.1.4-r24 (10 Dec 2026)  - add-on update (or Check for Update)
   New Shop Tools button (Lite toolbar) with 7 tools. Pick things first, then press the tool.
   - Close Outline: click a PDF/DXF view whose outline is open (Ctrl+click two points to
