@@ -16,6 +16,25 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r24 (10 Dec 2026)  - add-on update (or Check for Update)
+  New Shop Tools button (Lite toolbar) with 7 tools. Pick things first, then press the tool.
+  - Close Outline: click a PDF/DXF view whose outline is open (Ctrl+click two points to
+    join them by hand). Thin casting edges are followed, gaps joined, near-miss corners
+    run to the line. Red rings show any end still open. Load PDF now does this by itself.
+  - Bore from Section: click the section view (+ its centre line if you like), the part
+    and the round edge of the bore mouth. All bores and steps become one turned cut.
+    Or make the whole turned part from the section.
+  - Fit Limits: type 80 F7 / 37 N7 / 25 h6 and see the limits (ISO 286, up to 500 mm).
+    Click a drawing dimension first and type only F7 to put the fit and limits on it.
+  - Auto Balloon: numbers every dimension on the page with a balloon and saves an
+    inspection sheet (Excel + PDF) with nominal, limits and blank actual columns.
+  - Operation Sheet: click the machined part; get the steps (face, drill, tap, bore per side,
+    with sizes, quantity and tool) as PDF + Excel. Check and edit before use.
+  - Raw Casting: Ctrl+click the machined faces, type the allowance (and hole size to fill);
+    get the as-cast part with as-cast and machined weight.
+  - Batch Export: every page of the file to PDF and DXF, named by drawing number.
+  Fit Limits, Auto Balloon and Batch Export are also on the Lite Drawing toolbar.
+
 1.1.4-r23 (10 Dec 2026)  - add-on update (or Check for Update)
   2 or 3 Views to 3D, Load PDF (all views) reads real shop drawings better:
   - Finds the outline line width by itself; stamps and logos no longer confuse it.

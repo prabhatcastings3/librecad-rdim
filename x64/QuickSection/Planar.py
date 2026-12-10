@@ -218,14 +218,54 @@ def outer_wires(g, idxs):
                 best = (ar, cyc)
     if best is None or best[0] >= 0:
         return None
+    w = None
     try:
         w = Part.Wire(Part.__sortEdges__([g.E[i][0] for i, f in best[1]]))
     except Exception:
         try:
             w = Part.Wire([g.E[i][0] for i, f in best[1]])
         except Exception:
-            return None
-    return w if w.isClosed() else None
+            w = None
+    if w is not None and not w.isClosed():
+        try:
+            w.fix(g.tol, g.tol, g.tol)
+        except Exception:
+            pass
+    if w is not None and w.isClosed():
+        return w
+    # r24: ends that meet only within the tolerance - rebuild the loop on the shared corner points
+    return _snapped_wire(g, best[1])
+
+
+def _snapped_wire(g, cyc):
+    es = []
+    for i, fw in cyc:
+        e, a, b = g.E[i]
+        pa, pb = (g.pts[a], g.pts[b]) if fw else (g.pts[b], g.pts[a])
+        if (pa - pb).Length < 1e-9:
+            continue
+        try:
+            tid = e.Curve.TypeId
+        except Exception:
+            tid = ''
+        if 'Line' in tid:
+            es.append(Part.LineSegment(pa, pb).toShape())
+            continue
+        mid = e.valueAt((e.FirstParameter + e.LastParameter) / 2.0)
+        mid = Vector(mid.x, mid.y, 0)
+        try:
+            es.append(Part.Arc(pa, mid, pb).toShape())
+        except Exception:
+            pts = _poly(e, fw)
+            pts[0], pts[-1] = pa, pb
+            for k in range(len(pts) - 1):
+                if (pts[k] - pts[k + 1]).Length > 1e-9:
+                    es.append(Part.LineSegment(pts[k], pts[k + 1]).toShape())
+    try:
+        w = Part.Wire(es)
+        return w if w.isClosed() else None
+    except Exception:
+        return None
 
 
 class Regions(object):

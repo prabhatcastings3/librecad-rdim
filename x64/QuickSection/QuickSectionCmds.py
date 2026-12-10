@@ -174,3 +174,33 @@ Gui.addCommand('Part_LiteBlend', _SMCmd('run_blend', 'Curve Blend',
                'Curve Blend: click two faces (or the edge between them), join them with a round', 'PartDesign_Fillet'))
 Gui.addCommand('Part_LiteLoft', _SMCmd('run_loft', 'Profile Loft',
                'Profile Loft: click a start shape and an end shape, get the solid between them', 'Part_Loft'))
+
+
+# r24 Shop Tools
+class _ShopCmd:
+    def __init__(self, fn, text, tip, icon):
+        self.fn, self.text, self.tip, self.icon = fn, text, tip, icon
+
+    def GetResources(self):
+        return {'Pixmap': self.icon, 'MenuText': self.text, 'ToolTip': self.tip}
+
+    def IsActive(self):
+        return True
+
+    def Activated(self):
+        import ShopTools
+        ShopTools.guard(self.text, getattr(ShopTools, self.fn))
+
+
+Gui.addCommand('Part_LiteShopTools', _ShopCmd('menu', 'Shop Tools',
+               'Shop Tools: Close Outline, Bore from Section, Fit Limits, Auto Balloon, Operation Sheet, Raw Casting, Batch Export',
+               'Std_Tool5'))
+for _c, _t, _tip, _ic, _fn in (
+        ('Part_LiteCloseOutline', 'Close Outline', 'Close gaps in a PDF / DXF view so it can become 3D', 'Sketcher_CloseShape', 'run_close'),
+        ('Part_LiteBore', 'Bore from Section', 'Section view + centre line -> turned bore cut into the part', 'Part_Revolve', 'run_bore'),
+        ('TechDraw_LiteFit', 'Fit Limits', 'Type 80 F7: limits shown, put on a dimension', 'TechDraw_Dimension', 'run_fit'),
+        ('TechDraw_LiteBalloon', 'Auto Balloon', 'Number every dimension + inspection sheet (Excel, PDF)', 'TechDraw_Balloon', 'run_balloon'),
+        ('Part_LiteOpSheet', 'Operation Sheet', 'Machining steps from the part, as a PDF for the operator', 'Std_DlgMacroExecute', 'run_opsheet'),
+        ('Part_LiteRawCasting', 'Raw Casting', 'Add allowance on machined faces, as-cast weight', 'Part_Thickness', 'run_raw'),
+        ('TechDraw_LiteBatchExport', 'Batch Export', 'Every page to PDF and DXF, named by part number', 'TechDraw_ExportPageDXF', 'run_export')):
+    Gui.addCommand(_c, _ShopCmd(_fn, _t, _tip, _ic))

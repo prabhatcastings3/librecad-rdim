@@ -77,9 +77,10 @@ _LITE_GROUPS = (("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
     ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Hole", "PartDesign_Revolution", "PartDesign_Groove"),
     ("PartDesign_Fillet", "PartDesign_Chamfer", "Part_LiteShapeMaker"),
     ("PartDesign_Mirrored", "PartDesign_LinearPattern", "PartDesign_PolarPattern", "PartDesign_Plane"),
-    ("Std_Measure", "Part_Lite3DSection", "TechDraw_LiteSection", "DXF_Links"),
+    ("Std_Measure", "Part_Lite3DSection", "TechDraw_LiteSection", "DXF_Links", "Part_LiteShopTools"),
     ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_LiteView",
-     "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch"))
+     "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch",
+     "TechDraw_LiteFit", "TechDraw_LiteBalloon", "TechDraw_LiteBatchExport"))
 
 def _cmd_icon(pix):
     from PySide import QtGui, QtCore

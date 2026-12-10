@@ -117,7 +117,8 @@ def run():
                 _og.GetString("Name", "") in ("Lite", "Lite Drawing"):
             _wipe(_og)
             _tbs.RemGroup(_old)
-    _QS = ("TechDraw_LiteSection", "TechDraw_LiteView", "Part_LiteTwoView", "Part_Lite3DSection", "Part_LiteShapeMaker")
+    _QS = ("TechDraw_LiteSection", "TechDraw_LiteView", "Part_LiteTwoView", "Part_Lite3DSection", "Part_LiteShapeMaker",
+           "Part_LiteShopTools", "TechDraw_LiteFit", "TechDraw_LiteBalloon", "TechDraw_LiteBatchExport")
     for _key, _name, _groups in (
             ("Custom_Lite", "Lite", (
                 ("PartDesign_Body", "PartDesign_NewSketch", "Part_LiteTwoView"),
@@ -126,10 +127,11 @@ def run():
                 ("PartDesign_Fillet", "PartDesign_Chamfer", "Part_LiteShapeMaker"),
                 ("PartDesign_Mirrored", "PartDesign_LinearPattern", "PartDesign_PolarPattern",
                  "PartDesign_Plane"),
-                ("Std_Measure", "Part_Lite3DSection", "TechDraw_LiteSection"))),
+                ("Std_Measure", "Part_Lite3DSection", "TechDraw_LiteSection", "Part_LiteShopTools"))),
             ("Custom_LiteDrawing", "Lite Drawing", (
                 ("TechDraw_PageDefault", "TechDraw_PageTemplate", "TechDraw_LiteView",
-                 "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch"),))):
+                 "TechDraw_Dimension", "TechDraw_LiteSection", "TechDraw_Hatch",
+                 "TechDraw_LiteFit", "TechDraw_LiteBalloon", "TechDraw_LiteBatchExport"),))):
         _t = App.ParamGet("User parameter:BaseApp/Workbench/Global/Toolbar/" + _key)
         _wipe(_t)
         _t.SetString("Name", _name)

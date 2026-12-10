@@ -876,5 +876,14 @@ except Exception as e:
     traceback.print_exc()
     check('pdf views r23', False, e)
 
+# ---------- r24 Shop Tools ----------
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import r24_part
+    r24_part.run(check)
+except Exception as e:
+    traceback.print_exc()
+    check('shop tools r24', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

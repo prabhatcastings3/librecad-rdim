@@ -286,10 +286,25 @@ def _load_pdf(doc, path, scale_txt, page_no):
                 edges = e2
                 LC.log('PDF view: thin lines added to close the outline')
             else:
-                e3 = _bridge(edges, 4.0 * k * 72.0 / 25.4)
+                # r24 Close Outline: thin lines that carry on from loose ends, then joins, then T-joints
+                try:
+                    import ShopTools
+                    thin_e = _pdf_edges(more, k, {})
+                    done = False
+                    for gap in (6.0, 12.0, 20.0):
+                        for th in ([], thin_e):
+                            e3, nj, left = ShopTools.close_outline(edges, gap, th)
+                            if _closes(e3):
+                                done = True
+                                break
+                        if done:
+                            break
+                except Exception as ex:
+                    LC.log('close outline: %s' % ex)
+                    e3 = _bridge(edges, 4.0 * k * 72.0 / 25.4)
                 if _closes(e3):
                     edges = e3
-                    LC.log('PDF view: small gaps in the outline bridged')
+                    LC.log('PDF view: outline closed (Close Outline)')
         n += 1
         f = doc.addObject('Part::Feature', 'PDFView')
         f.Label = 'View %d  %s  %s%s' % (n, size, where, '  (section)' if kind == 'section' else '')
@@ -366,11 +381,14 @@ def _bridge(edges, maxgap=4.0):
     return out
 
 
-def _closes(edges):
+def _closes(edges, cover=0.9):
+    """True when the lines make a closed outline that spans (almost) the whole view."""
     try:
         import Planar
-        Planar.Regions(Part.Compound(edges))
-        return True
+        c = Part.Compound(edges)
+        r = Planar.Regions(c)
+        a, b = c.BoundBox, r.outline.BoundBox
+        return b.XLength >= cover * a.XLength and b.YLength >= cover * a.YLength
     except Exception:
         return False
 
