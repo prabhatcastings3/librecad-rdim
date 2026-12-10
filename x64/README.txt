@@ -16,6 +16,16 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r23 (10 Dec 2026)  - add-on update (or Check for Update)
+  2 or 3 Views to 3D, Load PDF (all views) reads real shop drawings better:
+  - Finds the outline line width by itself; stamps and logos no longer confuse it.
+  - Leaves out text drawn as lines, dimensions, hatching, centre lines,
+    the title block and 3D pictures (iso views). Section views are marked
+    "(section)" and are not used unless you pick them.
+  - Views are numbered on the sheet (View 1, View 2...) so you can check them.
+  - Tiny gaps in an outline are bridged. If a view still has no closed outline
+    (casting edges drawn thin), you get a plain message saying what to do.
+
 1.1.4-r22 (9 Dec 2026)  - add-on update (or Check for Update)
   Shape Maker made easier:
   - Shape Maker button opens a start window with big picture buttons.

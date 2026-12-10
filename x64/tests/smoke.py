@@ -852,5 +852,29 @@ except Exception as e:
     traceback.print_exc()
     check('shape maker r22', False, e)
 
+
+# ---------- r23 PDF view finding ----------
+try:
+    import TwoViewTo3D as T
+    ws = [0.25] * 500 + [0.6] * 400 + [1.2] * 5 + [8.0] * 2
+    check('r23 outline width ignores stamps', abs(T.outline_width(ws) - 0.6) < 1e-9, T.outline_width(ws))
+    box = [[('L', (0, 0), (300, 0))], [('L', (300, 0), (300, 200))], [('L', (300, 200), (0, 200))], [('L', (0, 200), (0, 0))]]
+    letter = [[('L', (400, 400), (404, 408))], [('L', (404, 408), (408, 400))]]
+    k = 0.5523
+    hole = [[('C', (150, 100), (150, 100 + 5 * k), (145 + 5 * (1 - k), 105), (145, 105))],
+            [('C', (145, 105), (145 - 5 * k, 105), (140, 100 + 5 * k), (140, 100))],
+            [('C', (140, 100), (140, 100 - 5 * k), (145 - 5 * k, 95), (145, 95))],
+            [('C', (145, 95), (145 + 5 * k, 95), (150, 100 - 5 * k), (150, 100))]]
+    kept = T.drop_text(box + letter + hole)
+    check('r23 text strokes dropped, hole kept', len(kept) == 8, len(kept))
+    iso = [[('L', (0, 0), (86.6, 50))], [('L', (86.6, 50), (86.6, 150))], [('L', (86.6, 150), (0, 100))], [('L', (0, 100), (0, 0))]]
+    check('r23 iso picture found', T.view_kind(iso, [], [], 0.6, (0, 0, 86.6, 150)) == 'picture')
+    hat = [[('L', (10 + 6 * i, 10), (40 + 6 * i, 40))] for i in range(45)]
+    check('r23 hatched section found', T.view_kind(box, hat, [0.25] * 45, 0.6, (0, 0, 300, 200)) == 'section')
+    check('r23 plain view', T.view_kind(box, [], [], 0.6, (0, 0, 300, 200)) == 'view')
+except Exception as e:
+    traceback.print_exc()
+    check('pdf views r23', False, e)
+
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

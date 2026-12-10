@@ -134,58 +134,177 @@ def _inside(b, p, m=1.0):
     return b[0] - m <= p[0] <= b[2] + m and b[1] - m <= p[1] <= b[3] + m
 
 
+def outline_width(widths):
+    """Line width of the part outlines: the heaviest width used by many lines.
+    A few very thick lines (stamps, logos, frame) are ignored."""
+    from collections import Counter
+    cnt = Counter(round(w, 2) for w in widths)
+    if not cnt:
+        return 1.0
+    tot = sum(cnt.values())
+    common = [w for w, c in cnt.items() if c >= max(20, 0.02 * tot)]
+    return max(common) if common else max(cnt, key=lambda w: cnt[w])
+
+
+def _clusters(paths, tol=0.6):
+    n = len(paths)
+    parent = list(range(n))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    grid = {}
+    for i, sp in enumerate(paths):
+        for seg in sp:
+            for pt in (seg[1], seg[-1]):
+                key = (int(round(pt[0] / tol)), int(round(pt[1] / tol)))
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        j = grid.get((key[0] + dx, key[1] + dy))
+                        if j is not None:
+                            parent[find(i)] = find(j)
+                grid[key] = i
+    groups = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+    return list(groups.values())
+
+
+def drop_text(paths, char_mm=7.0):
+    """Remove text drawn as strokes: small open groups of lines. Small closed round loops (holes) stay."""
+    keep = []
+    pt_mm = 25.4 / 72.0
+    for g in _clusters(paths):
+        xs, ys, curved = [], [], False
+        ends = {}
+        for i in g:
+            for seg in paths[i]:
+                if seg[0] != 'L':
+                    curved = True
+                for pt in seg[1:]:
+                    xs.append(pt[0])
+                    ys.append(pt[1])
+                for pt in (seg[1], seg[-1]):
+                    k = (round(pt[0], 1), round(pt[1], 1))
+                    ends[k] = ends.get(k, 0) + 1
+        size = max(max(xs) - min(xs), max(ys) - min(ys)) * pt_mm
+        if size >= char_mm:
+            keep += g
+            continue
+        closed = all(c % 2 == 0 for c in ends.values())
+        if curved and closed and size >= 2.0:
+            keep += g
+    keep.sort()
+    return [paths[i] for i in keep]
+
+
+def view_kind(group, all_paths, all_widths, wout, bb):
+    """'view', 'picture' (iso / rotated view) or 'section' (hatched)."""
+    from collections import Counter
+    diag = math.hypot(bb[2] - bb[0], bb[3] - bb[1])
+    tot = straight = 0.0
+    for sp in group:
+        for seg in sp:
+            if seg[0] != 'L':
+                continue
+            dx, dy = seg[2][0] - seg[1][0], seg[2][1] - seg[1][1]
+            ln = math.hypot(dx, dy)
+            if ln < 0.03 * diag:      # short pieces of arcs drawn as lines
+                continue
+            tot += ln
+            if abs(dx) < 0.02 * ln or abs(dy) < 0.02 * ln:
+                straight += ln
+    if tot > 0 and straight < 0.55 * tot:
+        return 'picture'
+    ang = Counter()
+    for sp, w in zip(all_paths, all_widths):
+        if w >= wout * 0.7 or len(sp) != 1 or sp[0][0] != 'L':
+            continue
+        p, q = sp[0][1], sp[0][2]
+        if not (_inside(bb, p, 0) and _inside(bb, q, 0)):
+            continue
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        if abs(dx) < 1e-6 or abs(dy) < 1e-6:
+            continue
+        ang[int(round(math.degrees(math.atan2(dy, dx)) % 180 / 5.0)) * 5] += 1
+    top = ang.most_common(2)
+    if top and top[0][1] >= 40 and top[0][1] >= 3 * (top[1][1] if len(top) > 1 else 0):
+        return 'section'
+    return 'view'
+
+
 def _load_pdf(doc, path, scale_txt, page_no):
     import PdfVector
     with open(path, 'rb') as fh:
         d = PdfVector.read_page_full(fh.read(), page_no)
     paths, wh = d['paths'], d['wh']
+    allw = list(d['widths']) + [1.0] * max(0, len(paths) - len(d['widths']))
     found_scale = PdfVector.find_scale(d['text'])
     if found_scale and scale_txt.replace(' ', '') in ('', '1:1'):
         scale_txt = found_scale
-    views = PdfVector.split_views(paths, wh)
+    wout = outline_width(allw)
+    several = len(set(round(w, 2) for w in allw)) > 1
+    # part outlines only: lines at the outline width (thin = dimensions, hatching, centre lines)
+    outl = [sp for sp, w in zip(paths, allw) if not several or w >= wout * 0.8]
+    outl = drop_text(outl)
+    views = PdfVector.split_views(outl, wh)
     if not views:
         raise RuntimeError('No drawing lines found. Is this PDF made from CAD (not scanned)? '
                            'For a scanned drawing use DXF or draw sketches.')
-    widths = {}
-    for i, sp in enumerate(paths):
-        widths[id(sp)] = d['widths'][i] if i < len(d['widths']) else 1.0
     k = 25.4 / 72.0 * _scale_factor(scale_txt)
     snap = {}
     made = []
-    # views drawn only in thin lines are dimensions, text or symbols: skip them
-    gmax = []
+    skipped = []
+    views.sort(key=lambda v: (-round((v[1][1] + v[1][3]) / 2.0 / (wh[1] * 0.25)), v[1][0]))
+    n = 0
     for group, bb in views:
-        gmax.append(max([widths.get(id(sp), 1.0) for sp in group] or [1.0]))
-    allw = sorted(set(round(w, 3) for w in widths.values())) or [1.0]
-    if allw[-1] > allw[0] * 1.4:
-        top = max(gmax)
-        views = [v for v, m in zip(views, gmax) if m >= top * 0.75]
-    base = os.path.splitext(os.path.basename(path))[0]
-    for n, (group, bb) in enumerate(views[:9]):
-        # thick lines = part outline. Thin = dims / text / hatch. Keep thick only when the view has both.
-        ws = sorted(widths.get(id(sp), 1.0) for sp in group)
-        wmax = ws[-1] if ws else 1.0
-        thick = [sp for sp in group if widths.get(id(sp), 1.0) >= wmax * 0.7]
-        thin_share = 1.0 - float(len(thick)) / max(1, len(group))
-        use = thick if (wmax > ws[0] * 1.4 and len(thick) >= 4) else group
-        edges = _pdf_edges(use, k, snap)
-        if not edges:
-            continue
+        kind = view_kind(group, paths, allw, wout, bb)
         cx = (bb[0] + bb[2]) / 2.0 / wh[0]
         cy = (bb[1] + bb[3]) / 2.0 / wh[1]
         where = ('top' if cy > 0.55 else 'bottom' if cy < 0.45 else 'middle') + '-' + \
                 ('left' if cx < 0.45 else 'right' if cx > 0.55 else 'centre')
+        size = '%.0fx%.0f mm' % ((bb[2] - bb[0]) * k, (bb[3] - bb[1]) * k)
+        if bb[2] > wh[0] * 0.94 and bb[1] < wh[1] * 0.06:
+            skipped.append('title block')
+            continue
+        if min(bb[2] - bb[0], bb[3] - bb[1]) * 25.4 / 72.0 < 3.0:
+            continue
+        if kind == 'picture':
+            skipped.append('3D picture / turned view at %s (%s)' % (where, size))
+            continue
+        edges = _pdf_edges(group, k, snap)
+        if not edges:
+            continue
+        if several and not _closes(edges):
+            # some outline pieces are drawn thin: add the thin lines that sit fully inside this view
+            more = drop_text([sp for sp, w in zip(paths, allw) if w < wout * 0.8 and
+                              all(_inside(bb, seg[1], 0.5) and _inside(bb, seg[-1], 0.5) for seg in sp)])
+            e2 = edges + _pdf_edges(more, k, snap)
+            if _closes(e2):
+                edges = e2
+                LC.log('PDF view: thin lines added to close the outline')
+            else:
+                e3 = _bridge(edges, 4.0 * k * 72.0 / 25.4)
+                if _closes(e3):
+                    edges = e3
+                    LC.log('PDF view: small gaps in the outline bridged')
+        n += 1
         f = doc.addObject('Part::Feature', 'PDFView')
-        f.Label = 'PDF view %d  %.0fx%.0f mm  %s' % (n + 1, (bb[2] - bb[0]) * k, (bb[3] - bb[1]) * k, where)
+        f.Label = 'View %d  %s  %s%s' % (n, size, where, '  (section)' if kind == 'section' else '')
         f.Shape = Part.Compound(edges)
         f.addProperty('App::PropertyString', 'LitePdfBox', 'Lite', 'view box on the sheet (pt)')
         f.LitePdfBox = '%f %f %f %f' % tuple(bb)
+        f.addProperty('App::PropertyString', 'LiteViewKind', 'Lite', 'view, section')
+        f.LiteViewKind = kind
+        _number(doc, f, n, made)
         hid = [sp for sp in d['hidden'] if all(_inside(bb, seg[1]) for seg in sp)]
         if hid:
             he = _pdf_edges(hid, k, snap)
             if he:
                 h = doc.addObject('Part::Feature', 'PDFHidden')
-                h.Label = 'hidden lines of view %d' % (n + 1)
+                h.Label = 'hidden lines of view %d' % n
                 h.Shape = Part.Compound(he)
                 h.addProperty('App::PropertyLink', 'LiteHiddenOf', 'Lite', 'view these hidden lines belong to')
                 h.LiteHiddenOf = f
@@ -193,26 +312,114 @@ def _load_pdf(doc, path, scale_txt, page_no):
                     h.ViewObject.Visibility = False
                 except Exception:
                     pass
-        LC.log('PDF view %d: %d lines (%s), thin-line share %.0f%%' %
-               (n + 1, len(edges), 'thick only' if use is thick else 'all', thin_share * 100))
+        LC.log('PDF view %d: %s, %d lines, %s' % (n, kind, len(edges), where))
         made.append(f)
+    for s in skipped:
+        LC.log('PDF: skipped ' + s)
     doc.recompute()
     try:
         Gui.SendMsgToActiveView('ViewFit')
     except Exception:
         pass
+    _load_pdf.skipped = skipped
     return made, scale_txt
 
 
+def _bridge(edges, maxgap=4.0):
+    """Join loose line ends that are close together (outline pieces drawn as separate thin curves)."""
+    comp = Part.Compound(edges)
+    ends = {}
+    for e in edges:
+        for v in (e.Vertexes[0].Point, e.Vertexes[-1].Point):
+            key = (round(v.x, 2), round(v.y, 2))
+            ends.setdefault(key, [v, 0])[1] += 1
+    loose = []
+    for key, (p, c) in ends.items():
+        if c != 1:
+            continue
+        # an end lying on another line is a T-joint, not loose
+        on = 0
+        vx = Part.Vertex(p)
+        for e in edges:
+            try:
+                if e.distToShape(vx)[0] < 1e-3:
+                    on += 1
+            except Exception:
+                pass
+        if on <= 1:
+            loose.append(p)
+    used = set()
+    out = list(edges)
+    pairs = []
+    for i in range(len(loose)):
+        for j in range(i + 1, len(loose)):
+            dd = (loose[i] - loose[j]).Length
+            if 1e-6 < dd <= maxgap:
+                pairs.append((dd, i, j))
+    pairs.sort()
+    for dd, i, j in pairs:
+        if i in used or j in used:
+            continue
+        used.add(i)
+        used.add(j)
+        out.append(Part.LineSegment(loose[i], loose[j]).toShape())
+    return out
+
+
+def _closes(edges):
+    try:
+        import Planar
+        Planar.Regions(Part.Compound(edges))
+        return True
+    except Exception:
+        return False
+
+
+def _number(doc, f, n, made):
+    """Big view number on the sheet so you can tell the views apart."""
+    try:
+        bb = f.Shape.BoundBox
+        a = doc.addObject('App::Annotation', 'ViewNo')
+        a.LabelText = ['View %d' % n]
+        a.Position = Vector(bb.XMin, bb.YMax + 6, 0)
+        a.Label = 'number of view %d' % n
+        try:
+            a.ViewObject.FontSize = 22
+            a.ViewObject.TextColor = (1.0, 0.6, 0.0)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
 def guess_pair(objs, first_angle=True):
-    """From PDF views: pick two that line up and name them. Returns (o1, t1, o2, t2) or None."""
+    """From PDF views: pick two neighbour views that line up and name them. Returns (o1, t1, o2, t2) or None.
+    Section views are not used; a pair with another view between them counts less."""
+    allb = []
     boxes = []
     for o in objs:
         try:
             b = [float(x) for x in o.LitePdfBox.split()]
-            boxes.append((o, b, (b[2] - b[0]) * (b[3] - b[1])))
         except Exception:
-            pass
+            continue
+        allb.append((o, b))
+        if getattr(o, 'LiteViewKind', 'view') == 'section':
+            continue
+        boxes.append((o, b, (b[2] - b[0]) * (b[3] - b[1])))
+
+    def between(a, b, horiz):
+        for o, c in allb:
+            if c is a or c is b:
+                continue
+            if horiz:
+                lo, hi = min(a[2], b[2]), max(a[0], b[0])
+                if c[0] >= lo - 1 and c[2] <= hi + 1 and min(c[3], a[3]) > max(c[1], a[1]):
+                    return True
+            else:
+                lo, hi = min(a[3], b[3]), max(a[1], b[1])
+                if c[1] >= lo - 1 and c[3] <= hi + 1 and min(c[2], a[2]) > max(c[0], a[0]):
+                    return True
+        return False
     best = None
     for i in range(len(boxes)):
         for j in range(len(boxes)):
@@ -223,15 +430,17 @@ def guess_pair(objs, first_angle=True):
             oy = min(a[3], b[3]) - max(a[1], b[1])
             wx = min(a[2] - a[0], b[2] - b[0])
             wy = min(a[3] - a[1], b[3] - b[1])
-            score = sa + sb
             if wx > 0 and ox > 0.6 * wx and oy <= 0:          # one above the other
                 upper, lower = (oa, ob) if a[1] > b[1] else (ob, oa)
                 pair = (upper, 'Front', lower, 'Top') if first_angle else (lower, 'Front', upper, 'Top')
+                gap = between(a, b, False)
             elif wy > 0 and oy > 0.6 * wy and ox <= 0:        # side by side
                 left, right = (oa, ob) if a[0] < b[0] else (ob, oa)
                 pair = (left, 'Front', right, 'Left side' if first_angle else 'Right side')
+                gap = between(a, b, True)
             else:
                 continue
+            score = (0 if gap else 1, sa + sb)
             if best is None or score > best[0]:
                 best = (score, pair)
     return best[1] if best else None
@@ -273,7 +482,9 @@ class View(object):
         try:
             self.reg = Planar.Regions(shp)
         except Exception as e:
-            raise RuntimeError('%s: %s. The outer boundary must be closed.' % (obj.Label, e))
+            raise RuntimeError('%s: %s. The outer boundary must be closed. On PDFs this happens when parts of the '
+                               'outline are drawn as thin lines (tangent edges of a casting). Pick another view for it, '
+                               'or draw this view as a sketch over the PDF lines.' % (obj.Label, e))
         bb = _bb(self.reg.outline)
         self.shift = Vector(-bb.XMin, -bb.YMin, 0)      # align on the OUTLINE only
         self.m, self.d = VIEWS[vtype]
@@ -629,7 +840,13 @@ class Dlg(QtGui.QDialog):
             self.scale.setCurrentText(used_scale)
         self.fill()
         pair = guess_pair(made, self.angle.currentIndex() == 0)
-        msg = 'Found %d view(s). Scale used: %s.\n' % (len(made), used_scale)
+        msg = 'Found %d view(s), numbered on the sheet. Scale used: %s.\n' % (len(made), used_scale)
+        sk = getattr(_load_pdf, 'skipped', [])
+        if sk:
+            msg += 'Left out: %s.\n' % '; '.join(sk)
+        nsec = len([m for m in made if getattr(m, 'LiteViewKind', '') == 'section'])
+        if nsec:
+            msg += '%d section view(s) found; they are not used unless you pick them.\n' % nsec
         if pair:
             o1, t1, o2, t2 = pair
             self.obj[0].setCurrentText(o1.Label)
