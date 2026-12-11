@@ -306,7 +306,8 @@ def read_page_full(data, page_no=1):
     hidden = [RP(sp) for sp in meta['hidden']]
     wh = (h, w) if rot in (90, 270) else (w, h)
     return {'paths': paths, 'widths': meta['w'], 'hidden': hidden, 'wh': wh,
-            'text': ' '.join(meta['text']), 'rotate': rot}
+            'text': ' '.join(meta['text']), 'rotate': rot,
+            'texts': [(t, R(p)) for t, p in meta.get('texts', [])]}
 
 
 def read_page(data, page_no=1):
@@ -334,6 +335,8 @@ def _run(pdf, content, res, ctm0, paths, depth, meta=None):
     start = pos = None
     stack = []
     in_text = False
+    tlm = [1, 0, 0, 1, 0, 0]   # text position (r26: dimension values with their place)
+    lead = 0.0
 
     def T(x, y):
         return (ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5])
@@ -353,13 +356,29 @@ def _run(pdf, content, res, ctm0, paths, depth, meta=None):
         try:
             if v == 'BT':
                 in_text = True
+                tlm = [1, 0, 0, 1, 0, 0]
             elif v == 'ET':
                 in_text = False
             elif in_text:
+                s_ = None
                 if v in ('Tj', "'", '"') and a and isinstance(a[-1], tuple):
-                    meta['text'].append(_pdf_str(a[-1][1]))
+                    s_ = _pdf_str(a[-1][1])
                 elif v == 'TJ' and a and isinstance(a[0], list):
-                    meta['text'].append(''.join(_pdf_str(x[1]) for x in a[0] if isinstance(x, tuple)))
+                    s_ = ''.join(_pdf_str(x[1]) for x in a[0] if isinstance(x, tuple))
+                elif v == 'Tm' and len(a) >= 6:
+                    tlm = [float(x) for x in a[-6:]]
+                elif v in ('Td', 'TD') and len(a) >= 2:
+                    tx, ty = float(a[-2]), float(a[-1])
+                    tlm = [tlm[0], tlm[1], tlm[2], tlm[3], tlm[4] + tx * tlm[0] + ty * tlm[2], tlm[5] + tx * tlm[1] + ty * tlm[3]]
+                    if v == 'TD':
+                        lead = -ty
+                elif v == 'TL' and a:
+                    lead = float(a[-1])
+                elif v == 'T*':
+                    tlm = [tlm[0], tlm[1], tlm[2], tlm[3], tlm[4] - lead * tlm[2], tlm[5] - lead * tlm[3]]
+                if s_ is not None:
+                    meta['text'].append(s_)
+                    meta.setdefault('texts', []).append((s_, T(tlm[4], tlm[5])))
             elif v == 'q':
                 st.append((list(ctm), dash, lw))
             elif v == 'Q':

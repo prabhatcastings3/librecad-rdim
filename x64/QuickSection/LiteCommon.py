@@ -8,7 +8,7 @@ import time
 import traceback
 import FreeCAD as App
 
-LITE_VERSION = "1.1.4-r25"
+LITE_VERSION = "1.1.4-r26"
 
 
 def num(q, default=0.0):
@@ -510,7 +510,8 @@ def fit_all_toolbars(win=None):
         for tb in win.findChildren(QtGui.QToolBar):
             if tb.property('liteMoreOf'):
                 continue
-            if tb.objectName() in FIT_BARS or tb.windowTitle() in ('Lite', 'Lite Drawing', 'Lite 3D Section'):
+            if tb.objectName() in FIT_BARS or tb.windowTitle() in ('Lite', 'Lite Drawing', 'Lite 3D Section') \
+                    or tb.objectName().startswith('ASP '):
                 fit_toolbar(tb, win.width() - 16)
     except Exception as e:
         log('fit_all_toolbars: %s' % e)

@@ -189,6 +189,12 @@ def _lite_cleanup(*args):
         LiteCommon.install_toolbar_fit(mw)  # icons / text get smaller so each bar fits in one line
     except Exception as e:
         App.Console.PrintLog("LiteUI fit toolbars: %s\n" % e)
+    try:  # r26: ASP Model has its own tabbed bars with all these tools
+        if Gui.activeWorkbench().name() == "ASPModelWorkbench":
+            import ASPGui
+            ASPGui.hide_lite_bars(mw)
+    except Exception as e:
+        App.Console.PrintLog("LiteUI ASP bars: %s\n" % e)
     if not _checked[0]:
         _checked[0] = True
         _self_test()
@@ -307,7 +313,8 @@ def _version_label(mw):
 def _self_test():
     """Check the Lite tools can load; problems go to user\\Lite-log.txt and a status message."""
     bad = []
-    for mod in ("LiteCommon", "Planar", "PdfVector", "TwoViewTo3D", "SectionWizard", "QuickSectionTool", "ShapeMaker"):
+    for mod in ("LiteCommon", "Planar", "PdfVector", "TwoViewTo3D", "SectionWizard", "QuickSectionTool", "ShapeMaker",
+                "ASPGeo", "ASPCheck"):
         try:
             __import__(mod)
         except Exception as e:

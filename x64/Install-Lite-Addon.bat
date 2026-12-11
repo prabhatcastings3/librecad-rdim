@@ -25,7 +25,7 @@ tasklist /FI "IMAGENAME eq freecad.exe" 2>nul | find /I "freecad.exe" >nul && (
   pause >nul
 )
 echo Installing into %T% ...
-for %%M in (LiteUI QuickSection DXF) do if exist "%T%\Mod\%%M\__pycache__" rmdir /s /q "%T%\Mod\%%M\__pycache__"
+for %%M in (LiteUI QuickSection DXF ASPModel) do if exist "%T%\Mod\%%M\__pycache__" rmdir /s /q "%T%\Mod\%%M\__pycache__"
 robocopy "%SRC%Mod" "%T%\Mod" /E /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 (
   echo Copy failed. Run this file again, or extract the zip into %T% and choose Replace.

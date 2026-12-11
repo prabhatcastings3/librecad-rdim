@@ -76,12 +76,15 @@ def run():
     _home = App.getHomePath()
     _brand = os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand")
 
-    App.ParamGet("User parameter:BaseApp/Preferences/General").SetString("AutoloadModule", "PartDesignWorkbench")
+    # r26: ASP Model (every 3D tool in one place) is the start workbench when it is installed
+    _start_wb = "ASPModelWorkbench" if os.path.isdir(os.path.join(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), "ASPModel")) else "PartDesignWorkbench"
+    App.ParamGet("User parameter:BaseApp/Preferences/General").SetString("AutoloadModule", _start_wb)
     _wb = App.ParamGet("User parameter:BaseApp/Preferences/Workbenches")
     _wb.SetString("Disabled",
                   "MeshWorkbench,SpreadsheetWorkbench,DraftWorkbench,StartWorkbench,WebWorkbench,"
                   "MaterialWorkbench,TestWorkbench,InspectionWorkbench,OpenSCADWorkbench,PartWorkbench")
-    _wb.SetString("Ordered", "PartDesignWorkbench,SketcherWorkbench,TechDrawWorkbench,DXFWorkbench")
+    _wb.SetString("Ordered", "ASPModelWorkbench,PartDesignWorkbench,SketcherWorkbench,TechDrawWorkbench,DXFWorkbench")
 
     # Theme: applied once (the user can still change it later in Preferences)
     _lite = App.ParamGet("User parameter:BaseApp/Preferences/Lite")

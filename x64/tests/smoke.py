@@ -886,4 +886,46 @@ except Exception as e:
     check('shop tools r24', False, e)
 
 print('\n%d FAIL(S)' % len(FAILS) if FAILS else '\nALL PASSED')
+# ---------- r26 ASP Model ----------
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(SRC)), 'ASPModel'))
+    import r26_model
+    r26_model.run(check)
+except Exception as e:
+    traceback.print_exc()
+    check('ASP model r26', False, e)
+
+
+def _r26_static():
+    """GUI files compile; every ASP tool on the tabs / smart bar / pie has a command and a function."""
+    import ast
+    import py_compile
+    d = os.path.join(os.path.dirname(os.path.abspath(SRC)), 'ASPModel')
+    for f in ('ASPGui.py', 'ASPCmds.py', 'InitGui.py', 'Init.py', 'ASPGeo.py', 'ASPCheck.py'):
+        py_compile.compile(os.path.join(d, f), doraise=True)
+    cm = ast.parse(open(os.path.join(d, 'ASPCmds.py')).read())
+    cmds = {}
+    for node in ast.walk(cm):
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'COMMANDS':
+            for t in node.value.elts:
+                cmds[t.elts[0].value] = (t.elts[1].value, t.elts[4].value)
+    gui = ast.parse(open(os.path.join(d, 'ASPGui.py')).read())
+    fns = set(n.name for n in gui.body if isinstance(n, ast.FunctionDef))
+    check('r26 every ASP command has its function', all(fn in fns for fn, ic in cmds.values()),
+          [c for c, (fn, ic) in cmds.items() if fn not in fns])
+    check('r26 every ASP command has its icon', all(os.path.isfile(os.path.join(d, 'icons', ic + '.svg')) for fn, ic in cmds.values()))
+    src = open(os.path.join(d, 'ASPGui.py')).read() + open(os.path.join(d, 'ASPCheck.py')).read()
+    import re
+    used = set(re.findall(r"'(ASP_[A-Za-z]+)'", src))
+    check('r26 tabs / smart bar / pie use real commands', used <= set(cmds), sorted(used - set(cmds)))
+    check('r26 version', LC.LITE_VERSION == '1.1.4-r26', LC.LITE_VERSION)
+
+
+try:
+    _r26_static()
+except Exception as e:
+    traceback.print_exc()
+    check('r26 static', False, e)
+
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')

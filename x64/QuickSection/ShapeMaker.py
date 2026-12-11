@@ -535,10 +535,23 @@ RIB_DEFAULTS = (('Length', 120.0), ('Width', 60.0), ('Height', 40.0), ('Crown', 
                 ('Blend', 4.0), ('Chamfer', 1.0))
 
 
+RUNS_ALONG = ('Length', 'Width')
+
+
 def ribbed_shape(L=120.0, W=60.0, H=40.0, crown=8.0, grooves=5, pitch=15.0, gw=6.0, gd=3.0,
-                 taper=10.0, blend=4.0, chamfer=1.0):
+                 taper=10.0, blend=4.0, chamfer=1.0, along='Length'):
     """Block with a round (turned) top along its length, grooves turned around that axis,
-    tapered ends, a round blend where the ends meet the top, chamfered bottom edges."""
+    tapered ends, a round blend where the ends meet the top, chamfered bottom edges.
+    along='Width' (r26): the round top and the grooves run along the Width instead; the block
+    keeps Length along X and Width along Y."""
+    if along == 'Width':
+        s = ribbed_shape(W, L, H, crown, grooves, pitch, gw, gd, taper, blend, chamfer, 'Length')
+        # built with x 0..W, y -L/2..L/2 -> turn 90 deg about Z -> x 0..L, y -W/2..W/2
+        pl = App.Placement(Vector(float(L) / 2.0, -float(W) / 2.0, 0), App.Rotation(Vector(0, 0, 1), 90))
+        s = s.copy()
+        s.transformShape(pl.toMatrix(), True)   # geometry moved (placement stays free for the object)
+        s.Placement = App.Placement()
+        return s
     L, W, H, crown, pitch, gw, gd = map(float, (L, W, H, crown, pitch, gw, gd))
     grooves = int(grooves)
     if min(L, W, H) <= 0:
@@ -632,11 +645,25 @@ class RibbedBlock(object):
             if k not in fp.PropertiesList:
                 fp.addProperty(t, k, 'Ribbed Block', tips[k])
             setattr(fp, k, v)
+        self._add_dir(fp)
+
+    @staticmethod
+    def _add_dir(fp):
+        """r26 direction picker. Old files get it on open, set to Length (same shape as before)."""
+        if 'RunsAlong' not in fp.PropertiesList:
+            fp.addProperty('App::PropertyEnumeration', 'RunsAlong', 'Ribbed Block',
+                           'Round top and grooves run along the Length (old way) or along the Width')
+            fp.RunsAlong = list(RUNS_ALONG)
+            fp.RunsAlong = 'Length'
+
+    def onDocumentRestored(self, fp):
+        self._add_dir(fp)
 
     def execute(self, fp):
+        along = getattr(fp, 'RunsAlong', 'Length') or 'Length'
         s = ribbed_shape(fp.Length.Value, fp.Width.Value, fp.Height.Value, fp.Crown.Value, fp.Grooves,
                          fp.Pitch.Value, fp.GrooveWidth.Value, fp.GrooveDepth.Value, fp.EndTaper.Value,
-                         fp.Blend.Value, fp.Chamfer.Value)
+                         fp.Blend.Value, fp.Chamfer.Value, along)
         s.Placement = fp.Placement
         fp.Shape = s
 
@@ -652,10 +679,99 @@ class RibbedBlock(object):
         return None
 
 
-def ribbed_block(doc, made=None, **vals):
-    """Add a Ribbed Block. vals use RIB_DEFAULTS names."""
+def put_in_body(doc, o, made=None, body=None):
+    """r26 Auto Body: the part becomes the base feature of a PartDesign Body (the active Body when
+    it is still empty, else a new one), so sketches / pockets on its faces just work - no
+    'make independent copy' question. Returns the Body."""
+    made = [] if made is None else made
+    b0, _t = body_of(o)
+    if b0 is not None:
+        return b0
+    if body is None:
+        body = active_body(doc)
+    if body is not None and (body.BaseFeature is not None or [x for x in body.Group if x.isDerivedFrom('PartDesign::Feature')]):
+        body = None
+    if body is None:
+        body = doc.addObject('PartDesign::Body', 'Body')
+        made.append(body)
+    body.BaseFeature = o
+    for x in body.Group:
+        if x not in made:
+            made.insert(made.index(body) + 1 if body in made else len(made), x)
+    hide(o)
+    doc.recompute()
+    set_active_body(body)
+    return body
+
+
+def drop(doc, o):
+    """Delete an object made for a preview. A Body takes its Origin (axes, planes) with it."""
+    try:
+        if o.Document is None:
+            return
+    except Exception:
+        return
+    org = None
+    if o.TypeId == 'PartDesign::Body':
+        org = getattr(o, 'Origin', None)
+        try:
+            o.BaseFeature = None
+        except Exception:
+            pass
+        for x in list(o.Group):
+            if org is not None and x == org:
+                continue
+            try:
+                doc.removeObject(x.Name)
+            except Exception:
+                pass
+    try:
+        doc.removeObject(o.Name)
+    except Exception:
+        pass
+    if org is not None:
+        try:
+            feats = list(org.OriginFeatures)
+        except Exception:
+            feats = []
+        for x in feats + [org]:
+            try:
+                doc.removeObject(x.Name)
+            except Exception:
+                pass
+
+
+def active_body(doc):
+    """The Body that is active in the 3D view (None without GUI)."""
+    if Gui is None or doc is None:
+        return None
+    try:
+        v = Gui.getDocument(doc.Name).ActiveView
+        b = v.getActiveObject('pdbody')
+        if b is None or doc.getObject(b.Name) is not b:
+            return None
+        return b if b.Document == doc else None
+    except Exception:
+        return None
+
+
+def set_active_body(body):
+    if Gui is None or body is None:
+        return
+    try:
+        Gui.getDocument(body.Document.Name).ActiveView.setActiveObject('pdbody', body)
+    except Exception:
+        pass
+
+
+def ribbed_block(doc, made=None, body=False, **vals):
+    """Add a Ribbed Block. vals use RIB_DEFAULTS names (+ RunsAlong 'Length' / 'Width').
+    body=True puts it in a PartDesign Body as its base feature (r26 Auto Body)."""
     made = [] if made is None else made
     known = dict(RIB_DEFAULTS)
+    along = vals.pop('RunsAlong', 'Length') or 'Length'
+    if along not in RUNS_ALONG:
+        raise UserError('Runs along must be Length or Width.')
     for k in vals:
         if k not in known:
             raise UserError('Unknown size %s' % k)
@@ -663,7 +779,7 @@ def ribbed_block(doc, made=None, **vals):
     v.update(vals)
     # check first so the user sees a plain message
     ribbed_shape(v['Length'], v['Width'], v['Height'], v['Crown'], v['Grooves'], v['Pitch'], v['GrooveWidth'],
-                 v['GrooveDepth'], v['EndTaper'], v['Blend'], v['Chamfer'])
+                 v['GrooveDepth'], v['EndTaper'], v['Blend'], v['Chamfer'], along)
     o = doc.addObject('Part::FeaturePython', 'RibbedBlock')
     made.append(o)
     RibbedBlock(o)
@@ -673,8 +789,11 @@ def ribbed_block(doc, made=None, **vals):
         pass
     for k, x in v.items():
         setattr(o, k, int(x) if k == 'Grooves' else float(x))
+    o.RunsAlong = along
     doc.recompute()
     _check(o, 'The ribbed block')
+    if body:
+        put_in_body(doc, o, made)
     try:
         bb = o.Shape.optimalBoundingBox()
     except Exception:
@@ -739,7 +858,15 @@ PICKS = {
     'join': ('Click the two faces to join, or the edge between them. Press Done when finished',
              lambda o, s: _is_solid(o) and bool(s)),
 }
-MULTI = ('profiles', 'faces', 'join')
+# r26 ASP Model picks
+PICKS.update({
+    'edge': ('Click one edge (or a line / sketch)', lambda o, s: bool(_shape(o) is not None and _shape(o).Edges)),
+    'edges': ('Click the edges. Press Done when finished', lambda o, s: _is_solid(o) and any(x.startswith('Edge') for x in s)),
+    'object': ('Click the part, body or sketch', lambda o, s: _shape(o) is not None and not _shape(o).isNull()),
+    'objects': ('Click the parts / curves in order. Press Done when finished',
+                lambda o, s: _shape(o) is not None and not _shape(o).isNull()),
+})
+MULTI = ('profiles', 'faces', 'join', 'edges', 'objects')
 
 _OPEN = []  # keep open dialogs alive
 
@@ -819,6 +946,11 @@ class _Form(object):
                 w.setSuffix(suf)
                 w.setValue(default)
                 w.valueChanged.connect(self.later)
+            elif kind == 'text':
+                w = QtGui.QLineEdit(str(default))
+                if extra:
+                    w.setPlaceholderText(str(extra))
+                w.textChanged.connect(self.later)
             elif kind == 'choice':
                 w = QtGui.QComboBox()
                 w.addItems(list(extra))
@@ -855,7 +987,7 @@ class _Form(object):
         if not items:
             txt = '<i>nothing yet - press Pick</i>'
         else:
-            txt = ', '.join('%s%s' % (o.Label, (' (' + ', '.join(s) + ')') if s and kind in ('faces', 'face', 'join') else '')
+            txt = ', '.join('%s%s' % (o.Label, (' (' + ', '.join(s) + ')') if s and kind in ('faces', 'face', 'join', 'edge', 'edges') else '')
                             for o, s in items)
         self.plabel[key].setText(txt)
 
@@ -898,7 +1030,7 @@ class _Form(object):
         if not got:
             return
         if kind in MULTI:
-            if kind == 'profiles':
+            if kind in ('profiles', 'objects'):
                 cur = list(self.picks[key][1])
                 for o, s in got:
                     if o not in [x[0] for x in cur]:
@@ -912,6 +1044,8 @@ class _Form(object):
                         subs += [x for x in s if x not in subs]
                 if kind == 'faces':
                     subs = [x for x in subs if x.startswith('Face')]
+                if kind == 'edges':
+                    subs = [x for x in subs if x.startswith('Edge')]
                 items = [(o, subs)]
             if items != self.picks[key][1]:
                 self.picks[key] = (kind, items)
@@ -920,6 +1054,8 @@ class _Form(object):
             o, s = got[-1]
             if kind == 'face':
                 s = [x for x in s if x.startswith('Face')][:1]
+            if kind == 'edge':
+                s = [x for x in s if x.startswith('Edge')][:1]
             self.picks[key] = (kind, [(o, s)])
             self._show_pick(key)
             self.pbtn[key].setChecked(False)
@@ -935,6 +1071,8 @@ class _Form(object):
                 out[k] = w.value()
             elif isinstance(w, self.QtGui.QComboBox):
                 out[k] = w.currentText()
+            elif isinstance(w, self.QtGui.QLineEdit):
+                out[k] = w.text()
             else:
                 out[k] = w.isChecked()
         for k in self.picks:
@@ -952,6 +1090,8 @@ class _Form(object):
                 i = w.findText(str(x))
                 if i >= 0:
                     w.setCurrentIndex(i)
+            elif isinstance(w, self.QtGui.QLineEdit):
+                w.setText(str(x))
             else:
                 w.setChecked(bool(x))
         self.later()
@@ -993,10 +1133,7 @@ class _Form(object):
 
     def clear(self):
         for o in reversed(self.made):
-            try:
-                self.doc.removeObject(o.Name)
-            except Exception:
-                pass
+            drop(self.doc, o)
         self.made = []
         for o in self.hidden:
             show(o)
@@ -1006,6 +1143,17 @@ class _Form(object):
     def preview(self):
         if self.picking is not None:
             return
+        if getattr(self, '_busy', False):
+            # a recompute let the timer fire again: try once this one is done
+            self.later()
+            return
+        self._busy = True
+        try:
+            self._preview()
+        finally:
+            self._busy = False
+
+    def _preview(self):
         self.clear()
         vis = [o for o in self.doc.Objects if getattr(getattr(o, 'ViewObject', None), 'Visibility', False)]
         try:
@@ -1017,7 +1165,8 @@ class _Form(object):
             self.say(str(e), 'red')
             self.ok.setEnabled(False)
         except Exception as e:
-            LC.log('Shape Maker: %s' % e)
+            import traceback
+            LC.log('Shape Maker: %s\n%s' % (e, traceback.format_exc()))
             self.say('Could not make it with these values (%s). Try other values.' % e, 'red')
             self.ok.setEnabled(False)
         self.hidden = [o for o in vis if not getattr(o.ViewObject, 'Visibility', True)]
@@ -1032,6 +1181,10 @@ class _Form(object):
             return
         self.done = True
         self.poll.stop()
+        for a in list(_ARROWS):
+            if a in self.made:
+                self.made.remove(a)
+        drop_arrows(self.doc)
         self.doc.recompute()
         try:
             Gui.Selection.clearSelection()
@@ -1184,12 +1337,17 @@ def run_ribbed():
               ('GrooveDepth', 'Groove depth', 'num', d['GrooveDepth'], (0, 10000, 0.5, ' mm')),
               ('EndTaper', 'End taper angle (0 = straight)', 'num', d['EndTaper'], (0, 79, 1, ' deg')),
               ('Blend', 'Blend, end to top (0 = none)', 'num', d['Blend'], (0, 1000, 0.5, ' mm')),
-              ('Chamfer', 'Bottom chamfer (0 = none)', 'num', d['Chamfer'], (0, 1000, 0.5, ' mm'))]
+              ('Chamfer', 'Bottom chamfer (0 = none)', 'num', d['Chamfer'], (0, 1000, 0.5, ' mm')),
+              ('RunsAlong', 'Round top and grooves run along', 'choice', 'Length', RUNS_ALONG),
+              ('body', 'Put in a Body (sketch / pocket on its faces)', 'check', True, None)]
 
     def build(v, made):
         vv = dict((k, v[k]) for k, x in RIB_DEFAULTS)
         vv['Grooves'] = int(round(vv['Grooves']))
-        return ribbed_block(App.ActiveDocument, made, **vv)
+        vv['RunsAlong'] = v.get('RunsAlong', 'Length')
+        res = ribbed_block(App.ActiveDocument, made, body=v.get('body', True), **vv)
+        _dir_arrow(App.ActiveDocument, vv, made)
+        return res
 
     def fit(*a):
         try:
@@ -1200,6 +1358,51 @@ def run_ribbed():
               'Every size stays editable later in the tree (Ribbed Block properties).', fields, build)
     f.run()
     fit()
+
+
+def arrow_shape(L, W, H, along='Length'):
+    """Flat arrow above the block showing which way the round top and grooves run (preview only)."""
+    L, W, H = float(L), float(W), float(H)
+    if along == 'Width':
+        a, b, c = W, L, Vector(L / 2.0, 0, H + 5)
+        d, s = Vector(0, 1, 0), Vector(1, 0, 0)
+    else:
+        a, b, c = L, W, Vector(L / 2.0, 0, H + 5)
+        d, s = Vector(1, 0, 0), Vector(0, 1, 0)
+    ln, hw = a * 0.8, max(2.0, b * 0.08)
+    p0 = c - d * (ln / 2.0)
+    pts = [p0 - s * (hw / 2), p0 + d * (ln * 0.75) - s * (hw / 2), p0 + d * (ln * 0.75) - s * hw * 1.5,
+           p0 + d * ln, p0 + d * (ln * 0.75) + s * hw * 1.5, p0 + d * (ln * 0.75) + s * (hw / 2), p0 + s * (hw / 2)]
+    return Part.Face(Part.makePolygon(pts + [pts[0]]))
+
+
+def _dir_arrow(doc, vv, made):
+    """Amber preview arrow: 'curve and grooves run this way'. Removed with the preview / on OK."""
+    try:
+        a = doc.addObject('Part::Feature', 'RunsAlongArrow')
+        a.Shape = arrow_shape(vv['Length'], vv['Width'], vv['Height'], vv.get('RunsAlong', 'Length'))
+        made.append(a)
+        try:
+            a.ViewObject.ShapeColor = (0.96, 0.65, 0.14)
+            a.ViewObject.Transparency = 20
+        except Exception:
+            pass
+        _ARROWS.append(a)
+    except Exception as e:
+        LC.log('arrow: %s' % e)
+
+
+_ARROWS = []
+
+
+def drop_arrows(doc):
+    for a in list(_ARROWS):
+        try:
+            if a.Document == doc:
+                doc.removeObject(a.Name)
+        except Exception:
+            pass
+        _ARROWS.remove(a)
 
 
 TOOLS = (

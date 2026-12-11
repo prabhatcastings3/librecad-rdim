@@ -11,10 +11,42 @@ Lite toolbar (text under icons): Body, Sketch | Pad, Pocket, Hole, Revolve, Groo
 Fillet, Chamfer | Mirror, Linear and Polar pattern, Datum plane | Measure |
 TechDraw Page (A3 company template), Page from template, View, Dimension, Quick Section.
 
-Workbenches: Part Design, Sketcher, TechDraw.
+Workbenches: ASP Model (start), Part Design, Sketcher, TechDraw, DXF.
 Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
+
+1.1.4-r26 (11 Dec 2026)  - add-on update (or Check for Update)
+  New ASP Model workbench: every 3D modelling tool in one place. It is the start workbench.
+  Tabs at the top: Shape | Sketch | Cut | Holes | Curves | Finish | Check | Drawing.
+  Under the tabs a Smart tools bar changes with what you click (face, edge, sketch, nothing).
+  Space in the 3D view = Find a Tool (type "hole", Enter). Right-click in 3D = pie menu with
+  8 tools (middle button = the normal menu; Check > Pie Menu Settings to change the 8 tools).
+  How to model a part in 4 steps (Model Guide panel on the right shows the same):
+  1. Base shape: Block / Cylinder (type sizes) or Shape Maker > Ribbed Block, or Import & Fix
+     (STEP, IGES, STL mesh -> solid, DXF). The shape goes into a Body by itself, so sketches,
+     pockets and holes on its faces never ask "make independent copy".
+     Ribbed Block: new "Round top and grooves run along Length / Width" with a preview arrow.
+  2. Cut (no sketch needed): click the face, type the sizes.
+     End Cut: 17 deg from vertical, or 26.416 mm in at the top. Slot / Step / Pocket by width,
+     length, depth and position. Groove: V, U, square or dovetail along an edge or a line.
+     Push / Pull: + adds, - removes material on a face.
+  3. Holes: drilled, tapped (metric, UNC incl. 1.25-7), helicoil core, counterbore, spotface.
+     One hole (X, Y), a typed list (38.1,50; -38.1,50) or a grid (2 x 2 at 38.1 x 101.6).
+     Feature Library: helicoil core 1.25-7, lifting lug, riser pad, mounting slot, bolt boss,
+     and your own (select one of your holes, Save to Library).
+  4. Finish: Radius All Edges (pick edges to keep sharp), Draft for Casting, Shell, Rib,
+     Mirror Half. Curves tab: Sweep, Loft, Revolve, Helix/Thread, Pipe, Surface from Curves,
+     Pattern (line, grid, round, along a curve), Combine Bodies (add / subtract / common).
+  Check tab: Check & Fix finds open sketches, parts outside a Body, failed features and thin
+  walls and fixes or explains each in one line. Edit History lists your steps in plain words
+  (red = failed, double-click to change). Sizes shows the sizes of what you click, also in 3D.
+  Sketch tab: Sketch (click a face) puts the face edges in as yellow lines to snap to; the
+  Easy Sketch panel takes typed points (x,y  @dx,dy  50<17) and closes gaps.
+  Drawing tab: Drawing to Model opens the PDF/DXF beside the model; click a size box, then a
+  dimension on the drawing - the number goes in (tick Inch for x 25.4).
+  Every ASP feature stays in the tree: double-click it to change its sizes later.
+  The Lite toolbars stay as they were in Part Design and the other workbenches.
 
 1.1.4-r25 (10 Dec 2026)  - add-on update (or Check for Update)
   Toolbars:

@@ -19,6 +19,21 @@ jobs:
           timeout 900 ./squashfs-root/usr/bin/freecadcmd x64/tests/smoke.py 2>&1 | grep -E "PASS|FAIL|Error|Traceback|line [0-9]|STEP" || true
           cat smoke-result.txt
           head -1 smoke-result.txt | grep -q PASS
+      - name: GUI test (ASP Model in a real window under xvfb) - report only
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y xvfb > /dev/null 2>&1 || true
+          MODDIR=squashfs-root/usr/Mod
+          test -d $MODDIR || MODDIR=$(dirname $(find squashfs-root -maxdepth 4 -type d -name PartDesign | head -1))
+          for m in LiteUI QuickSection DXF ASPModel; do rm -rf $MODDIR/$m; cp -r x64/$m $MODDIR/$m; done
+          mkdir -p /tmp/fch
+          FREECAD_LITE=1 FREECAD_USER_HOME=/tmp/fch LITE_GUI_RESULT=$PWD/gui-result.txt timeout 400 xvfb-run -a -s "-screen 0 1600x1000x24" ./squashfs-root/AppRun x64/tests/r26_gui.py > gui.log 2>&1 || true
+          cat gui-result.txt || tail -60 gui.log
+          grep -c "^PASS" gui-result.txt || true
+          ! grep -q "^FAIL" gui-result.txt
+      - name: Add-on zip has ASP Model
+        run: |
+          test -f x64/ASPModel/InitGui.py && test -f x64/ASPModel/ASPGeo.py && ls x64/ASPModel/icons/*.svg | wc -l
   build:
     needs: smoke
     runs-on: ubuntu-latest
@@ -40,6 +55,7 @@ jobs:
           cp -r x64/LiteUI FreeCAD-Lite-x64/Mod/LiteUI
           cp -r x64/QuickSection FreeCAD-Lite-x64/Mod/QuickSection
           cp -r x64/DXF FreeCAD-Lite-x64/Mod/DXF
+          cp -r x64/ASPModel FreeCAD-Lite-x64/Mod/ASPModel
           cp x64/FreeCAD-Lite.bat x64/README.txt FreeCAD-Lite-x64/
           cp x64/branding.xml FreeCAD-Lite-x64/bin/
           du -sh FreeCAD-Lite-x64
@@ -48,7 +64,7 @@ jobs:
       - name: Add-on zip (small update for an installed FreeCAD Lite)
         run: |
           mkdir -p addon/Mod
-          cp -r x64/LiteUI x64/QuickSection x64/DXF addon/Mod/
+          cp -r x64/LiteUI x64/QuickSection x64/DXF x64/ASPModel addon/Mod/
           cp x64/Install-Lite-Addon.bat x64/FreeCAD-Lite.bat x64/README.txt addon/
           find addon -name __pycache__ -prune -exec rm -rf {} +
           (cd addon && 7z a -tzip ../FreeCAD-Lite-Addon.zip . > /dev/null)

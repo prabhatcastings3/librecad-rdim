@@ -1,0 +1,181 @@
+# r26 ASP Model GUI test (real FreeCAD window, needs a display: xvfb-run). Built by A.S.P.
+# Run: FREECAD_LITE=1 FREECAD_USER_HOME=<empty dir> xvfb-run freecad tests/r26_gui.py
+# with LiteUI, QuickSection, DXF, ASPModel in FreeCAD's Mod folder. Results: LITE_GUI_RESULT file.
+import os, sys, time, traceback, glob
+import FreeCAD as App, FreeCADGui as Gui, Part
+from PySide import QtGui, QtCore
+R = []
+def ok(n, c, d=''):
+    R.append('%s  %s  %s' % ('PASS' if c else 'FAIL', n, d))
+def pump(s=1.0):
+    t=time.time()
+    while time.time()-t<s:
+        QtGui.QApplication.processEvents(); time.sleep(0.02)
+def form_ok(fn, setup=None, name=''):
+    import ASPGui
+    n0=len(ASPGui.SM._OPEN)
+    ASPGui.guard(name, fn); pump(0.4)
+    if len(ASPGui.SM._OPEN)==n0:
+        ok(name+' opened', False, R[-1] if R else ''); return None
+    f=ASPGui.SM._OPEN[-1]
+    if setup: setup(f)
+    f.preview(); pump(0.4)
+    good=f.ok.isEnabled()
+    ok(name+' preview', good, f.status.text())
+    if good: f.accept()
+    else: f.reject()
+    pump(0.4)
+    return good
+def sel(doc, obj, sub=None):
+    Gui.Selection.clearSelection()
+    if sub: Gui.Selection.addSelection(doc.Name, obj.Name, sub)
+    else: Gui.Selection.addSelection(doc.Name, obj.Name)
+    pump(0.2)
+def face(shape, nrm):
+    best=None
+    for i,f in enumerate(shape.Faces):
+        try:
+            u0,u1,v0,v1=f.ParameterRange; n=f.normalAt((u0+u1)/2,(v0+v1)/2)
+        except Exception: continue
+        if n.dot(nrm)>0.999:
+            d=f.CenterOfMass.dot(nrm)
+            if best is None or d>best[0]: best=(d,'Face%d'%(i+1))
+    return best[1]
+def main():
+    import LiteCommon as LC
+    LC.info=lambda t,e: R.append('INFO %s %s'%(t,e))
+    LC.log=lambda m: R.append('LOG '+m) if 'Shape Maker' in m else None
+    LC.fail=lambda t,e,tb=None: R.append('FAILBOX %s %s'%(t,e))
+    try:
+        ok('start workbench is ASP Model', Gui.activeWorkbench().name()=='ASPModelWorkbench', Gui.activeWorkbench().name())
+        pump(2)
+        mw=Gui.getMainWindow()
+        vis=[tb.objectName() for tb in mw.findChildren(QtGui.QToolBar) if tb.isVisible()]
+        ok('Lite bars hidden in ASP', not [n for n in vis if n.startswith('Lite') or n.startswith('Custom_Lite')], vis)
+        ok('ASP tabs shown', 'ASPTabs' in vis, vis)
+        lab=[w.text() for w in mw.statusBar().findChildren(QtGui.QLabel) if w.objectName()=='LiteVersion']
+        ok('version label r26', lab and 'r26' in lab[0], lab)
+        import ASPGui, ASPGeo as G, ASPCheck as C
+        V=App.Vector
+        doc=App.newDocument('T'); pump(0.5)
+        b=G.basic_shape(doc,'Block',None,Length=200,Width=100,Height=50); body=G.body_of(b); doc.recompute()
+        top=face(body.Tip.Shape, V(0,0,1)); sel(doc, body.Tip, top)
+        form_ok(ASPGui.run_slot, None, 'slot')
+        top=face(body.Tip.Shape, V(0,0,1)); sel(doc, body.Tip, top)
+        form_ok(ASPGui.run_pushpull, lambda f: f.w['Distance'].setValue(-3), 'push pull')
+    except Exception:
+        R.append('FAIL exception ' + traceback.format_exc())
+    try:
+        import Part
+        ln=doc.addObject('Part::Feature','GLine'); ln.Shape=Part.LineSegment(V(0,25,47),V(200,25,47)).toShape(); doc.recompute()
+        sel(doc, ln, 'Edge1')
+        form_ok(ASPGui.run_groove, None, 'groove')
+        Gui.Selection.clearSelection()
+        Gui.ActiveDocument.ActiveView.setActiveObject('pdbody', body)
+        form_ok(ASPGui.run_radiusall, lambda f: f.w['Radius'].setValue(1), 'radius all')
+        ASPGui.guard('draft', ASPGui.run_castdraft); pump(0.4); f=ASPGui.SM._OPEN[-1]; f.preview(); pump(0.4)
+        ok('draft after rounds gives a plain message', 'before rounding' in f.status.text(), f.status.text()); f.reject(); pump(0.3)
+        b2=G.basic_shape(doc,'Block',None,Length=80,Width=60,Height=40); body2=G.body_of(b2); doc.recompute()
+        sel(doc, body2.Tip, face(body2.Tip.Shape, V(0,0,1)))
+        form_ok(ASPGui.run_shell, None, 'shell')
+        sel(doc, body2.Tip, face(body2.Tip.Shape, V(0,0,1)))
+        form_ok(ASPGui.run_holes, lambda f: (f.w['HoleType'].setCurrentIndex(1), f.w['Thread'].setText('1.25-7 UNC'), f.w['Depth'].setValue(4)), 'holes tapped')
+        Gui.ActiveDocument.ActiveView.setActiveObject('pdbody', body2)
+        form_ok(ASPGui.run_mirrorhalf, None, 'mirror half')
+        Gui.Selection.clearSelection(); Gui.Selection.addSelection(body); Gui.Selection.addSelection(body2); pump(0.2)
+        form_ok(ASPGui.run_combine, lambda f: f.w['Mode'].setCurrentIndex(0), 'combine')
+        holes=[o for o in doc.Objects if o.Name.startswith('Holes')]
+        sel(doc, holes[0])
+        form_ok(ASPGui.run_pattern, lambda f: (f.w['Count'].setValue(2), f.w['Direction'].setCurrentIndex(1), f.w['Spacing'].setValue(15)), 'pattern')
+        c1=doc.addObject('Part::Circle','C1'); c1.Radius=10; c1.Placement.Base=V(0,300,0)
+        c2=doc.addObject('Part::Circle','C2'); c2.Radius=20; c2.Placement.Base=V(0,300,50); doc.recompute()
+        f=None
+        def lp(f):
+            for b in f.pbtn.values(): b.setChecked(False)
+            f.set_pick('prof', [(c1,[]),(c2,[])])
+        form_ok(ASPGui.run_loft, lp, 'loft')
+        form_ok(ASPGui.run_thread, lambda f: f.w['Thread'].setText('M10'), 'thread')
+        pth=doc.addObject('Part::Feature','PP'); pth.Shape=Part.LineSegment(V(0,500,0),V(100,500,0)).toShape(); doc.recompute()
+        sel(doc, pth, 'Edge1')
+        form_ok(ASPGui.run_pipe, None, 'pipe')
+        l1=doc.addObject('Part::Feature','S1'); l1.Shape=Part.LineSegment(V(0,700,0),V(100,700,0)).toShape()
+        l2=doc.addObject('Part::Feature','S2'); l2.Shape=Part.LineSegment(V(0,750,10),V(100,750,10)).toShape(); doc.recompute()
+        form_ok(ASPGui.run_surface, lambda f: ([b.setChecked(False) for b in f.pbtn.values()], f.set_pick('curves', [(l1,[]),(l2,[])])), 'surface')
+        b3=G.basic_shape(doc,'Block',None,Length=100,Width=100,Height=30); body3=G.body_of(b3); doc.recompute()
+        sel(doc, body3.Tip, face(body3.Tip.Shape, V(0,0,1)))
+        form_ok(ASPGui.run_library, None, 'library')
+        sel(doc, body3.Tip, face(body3.Tip.Shape, V(1,0,0)))
+        form_ok(ASPGui.run_endcut, lambda f: f.w['Mode'].setCurrentIndex(1), 'end cut inset')
+        bad=[t for o,t,fl,bb in C.history(doc) if fl]
+        ok('nothing failed in history', not bad, bad)
+        # Easy sketch typed points
+        sel(doc, body3.Tip, face(body3.Tip.Shape, V(0,0,1)))
+        ASPGui.run_sketch_on_face(); pump(1.0)
+        sk=ASPGui._editing_sketch()
+        ok('sketch stays in ASP Model', sk is not None and Gui.activeWorkbench().name()=='ASPModelWorkbench', Gui.activeWorkbench().name())
+        dock=ASPGui._EASY['dock']; ed=dock.findChild(QtGui.QLineEdit)
+        for t in ('10,10','@60,0','@0,30'):
+            ed.setText(t); ed.returnPressed.emit(); pump(0.2)
+        btn=[b for b in dock.findChildren(QtGui.QPushButton) if b.text()=='Close shape'][0]; btn.click(); pump(0.3)
+        doc.recompute()
+        ok('typed points made a closed triangle', len(sk.Geometry)==3 and not G.open_ends(sk), len(sk.Geometry))
+        Gui.ActiveDocument.resetEdit(); pump(0.5)
+        # Space -> command search
+        view=Gui.ActiveDocument.ActiveView
+        gl=[w for w in mw.findChildren(QtGui.QWidget) if ASPGui._in_3d(w) and w.isVisible()]
+        tgt=None
+        for w in gl:
+            if w.metaObject().className() in ('QOpenGLWidget','QtOpenGL::QOpenGLWidget') or 'OpenGL' in w.metaObject().className():
+                tgt=w
+        tgt=tgt or (gl[-1] if gl else None)
+        n0=len(ASPGui._KEEP)
+        if tgt is not None:
+            tgt.setFocus(); pump(0.3)
+            QtGui.QApplication.focusWidget()
+            QtCore.QCoreApplication.postEvent(tgt, QtGui.QKeyEvent(QtCore.QEvent.ShortcutOverride, QtCore.Qt.Key_Space, QtCore.Qt.NoModifier, ' '))
+            QtCore.QCoreApplication.postEvent(tgt, QtGui.QKeyEvent(QtCore.QEvent.KeyPress, QtCore.Qt.Key_Space, QtCore.Qt.NoModifier, ' '))
+            pump(0.6)
+        fw=QtGui.QApplication.focusWidget()
+        ok('Space opens Find a Tool', len(ASPGui._KEEP)>n0 and isinstance(fw, QtGui.QLineEdit), '%s %s focus=%s' % (tgt.metaObject().className() if tgt else None, len(ASPGui._KEEP)-n0, fw))
+        if isinstance(fw, QtGui.QLineEdit):
+            fw.setText('end cut'); pump(0.3)
+            lst=fw.parent().findChild(QtGui.QListWidget)
+            ok('search finds End Cut', lst.count() and lst.item(0).text()=='End Cut', lst.item(0).text() if lst.count() else '')
+            fw.parent().close()
+        # context menu -> pie
+        m=QtGui.QMenu(tgt); m.addAction('Dummy'); 
+        QtCore.QTimer.singleShot(50, lambda: None)
+        m.popup(QtGui.QCursor.pos()); pump(0.5)
+        pies=[w for w in ASPGui._KEEP if isinstance(w, QtGui.QWidget) and w.isVisible() and w.findChildren(QtGui.QToolButton) and len(w.findChildren(QtGui.QToolButton))>=8]
+        ok('right-click menu becomes pie', bool(pies) and not m.isVisible(), len(pies))
+        for p in pies: p.close()
+        # drawing helper with a DXF
+        tmpd='/tmp/t26.dxf'
+        open(tmpd,'w').write('0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n100\n21\n0\n0\nTEXT\n8\n0\n10\n40\n20\n5\n40\n3.5\n1\n1.250\n0\nENDSEC\n0\nEOF\n')
+        ASPGui.run_drawing(); pump(0.3)
+        sp=QtGui.QDoubleSpinBox(mw); sp.setRange(0,1000); sp.show(); sp.setFocus(); pump(0.3)
+        ASPGui._FOCUS['w']=sp
+        dd=ASPGui._DRAW['dock']; chk=dd.findChild(QtGui.QCheckBox); chk.setChecked(True)
+        ok('send inch value', ASPGui.send_value(C.parse_dim('1.250', True)) and abs(sp.value()-31.75)<1e-6, sp.value())
+        ok('dxf lines', len(C.dxf_lines(tmpd))==1)
+        # check & fix with fix
+        ASPGui.run_checkfix(); pump(0.5); ok('check & fix ran', True)
+        ASPGui.run_sizes(); sel(doc, [o for o in doc.Objects if o.Name.startswith('EndCut')][0]); pump(1.2)
+        sd=ASPGui._SIZES['dock']; spins=sd.findChildren(QtGui.QDoubleSpinBox)
+        ok('sizes panel lists end cut sizes', len(spins)>=2, len(spins))
+        ok('3D size labels', len(ASPGui._LABELS)==1)
+        # Lite bars come back in Part Design
+        Gui.activateWorkbench('PartDesignWorkbench'); pump(3)
+        vis=[tb.objectName() for tb in mw.findChildren(QtGui.QToolBar) if tb.isVisible()]
+        ok('Lite bar back in Part Design, ASP hidden', any(n in ('LiteToolbar','Custom_Lite','Lite') for n in vis) and not [n for n in vis if n.startswith('ASP')], vis)
+        Gui.activateWorkbench('ASPModelWorkbench'); pump(2.5)
+        vis=[tb.objectName() for tb in mw.findChildren(QtGui.QToolBar) if tb.isVisible()]
+        ok('back in ASP: tabs, no Lite bars', 'ASPTabs' in vis and not [n for n in vis if n.startswith('Lite')], vis)
+        fn='/tmp/t26.FCStd'; doc.saveAs(fn); App.closeDocument(doc.Name); d2=App.openDocument(fn); d2.recompute(); pump(0.5)
+        bad=[t for o,t,fl,bb in C.history(d2) if fl]
+        ok('saved file reopens and recomputes', not bad and any(o.Name.startswith('EndCut') for o in d2.Objects), bad)
+    except Exception:
+        R.append('FAIL exception ' + traceback.format_exc())
+    open(os.environ.get('LITE_GUI_RESULT', '/tmp/gui-result.txt'),'w').write('\n'.join(R))
+    os._exit(0)
+QtCore.QTimer.singleShot(6000, main)
