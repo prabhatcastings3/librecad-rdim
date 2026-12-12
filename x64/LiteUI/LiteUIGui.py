@@ -33,14 +33,25 @@ def _find_theme_menu(edit):
     return None
 
 
+def top_menu(mw, name):
+    """r29: a live top menu by its title (menuBar().actions() can hand back menus FreeCAD already deleted)."""
+    from PySide import QtGui
+    mb = mw.menuBar()
+    for m in mb.findChildren(QtGui.QMenu):
+        try:
+            if m.parent() is mb and m.title().replace("&", "") == name and m.menuAction() in mb.actions():
+                return m
+        except RuntimeError:
+            continue
+    return None
+
+
 def _theme_menu(mw):
     """r28: Edit > Theme > Lite Graphite / FreeCAD Default (menu only, no toolbar button)."""
     from PySide import QtGui
     edit = None
     try:
-        for act in mw.menuBar().actions():
-            if act.menu() is not None and act.text().replace("&", "") == "Edit":
-                edit = act.menu()
+        edit = top_menu(mw, "Edit")
         if edit is None or _find_theme_menu(edit) is not None:
             return
     except RuntimeError:     # r29: FreeCAD is rebuilding its menus right now - next tick

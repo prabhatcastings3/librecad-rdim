@@ -1968,7 +1968,9 @@ def add_arc(sk, p, d, R, A, prev=None):
 
 def force_mm():
     """r29: mm everywhere, no unit choice."""
-    App.ParamGet('User parameter:BaseApp/Preferences/Units').SetInt('UserSchema', 0)
+    g = App.ParamGet('User parameter:BaseApp/Preferences/Units')
+    if g.GetInt('UserSchema', 0) != 0:
+        g.SetInt('UserSchema', 0)
     try:
         if App.Units.getSchema() != 0:
             App.Units.setSchema(0)

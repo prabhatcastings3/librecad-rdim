@@ -411,15 +411,13 @@ def tidy(mw):
 
 def view_menu_entry(mw):
     """r29: View > Simple Mode, put back after FreeCAD rebuilds its menus."""
-    view = None
-    for act in mw.menuBar().actions():
-        try:
-            m = act.menu()
-            if m is not None and act.text().replace('&', '') == 'View':
-                view = m
-                m.actions()
-        except RuntimeError:        # a menu FreeCAD is deleting right now: next tick
-            return None
+    import LiteUIGui
+    try:
+        view = LiteUIGui.top_menu(mw, 'View')
+        if view is not None:
+            view.actions()
+    except RuntimeError:        # a menu FreeCAD is deleting right now: next tick
+        return None
     if view is None:
         return None
     for a in view.actions():

@@ -296,8 +296,8 @@ def r28_gui(doc, mw):
         tm=[]
         for i in range(6):
             try:
-                ed=[a.menu() for a in mw.menuBar().actions() if a.menu() is not None and a.text().replace('&','')=='Edit']
-                tm=[x for x in [LiteUIGui._find_theme_menu(ed[0]) if ed else None] if x is not None]
+                ed=LiteUIGui.top_menu(mw, 'Edit')
+                tm=[x for x in [LiteUIGui._find_theme_menu(ed) if ed is not None else None] if x is not None]
                 break
             except RuntimeError:
                 pump(0.8)
@@ -325,8 +325,9 @@ def r29_gui(doc, mw):
         def menu(name):
             for i in range(6):
                 try:
-                    m=[a.menu() for a in mw.menuBar().actions() if a.menu() is not None and a.text().replace('&','')==name]
-                    return [x.text().replace('&','') for x in m[0].actions()] if m else []
+                    import LiteUIGui
+                    m=LiteUIGui.top_menu(mw, name)
+                    return [x.text().replace('&','') for x in m.actions()] if m is not None else ['(no menu)']
                 except RuntimeError:
                     pump(0.8)
             return ['(menu deleted)']
