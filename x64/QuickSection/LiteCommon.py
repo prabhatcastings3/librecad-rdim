@@ -510,8 +510,8 @@ def fit_all_toolbars(win=None):
         for tb in win.findChildren(QtGui.QToolBar):
             if tb.property('liteMoreOf'):
                 continue
-            if tb.objectName() in FIT_BARS or tb.windowTitle() in ('Lite', 'Lite Drawing', 'Lite 3D Section') \
-                    or tb.objectName().startswith('ASP '):
+            if tb.objectName() in FIT_BARS or tb.windowTitle() in ('Lite', 'Lite Drawing', 'Lite 3D Section'):
+                # r28: ASP bars are not wrapped any more (short bars + a More dropdown)
                 fit_toolbar(tb, win.width() - 16)
     except Exception as e:
         log('fit_all_toolbars: %s' % e)

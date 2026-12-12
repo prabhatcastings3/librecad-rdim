@@ -289,7 +289,7 @@ def _version_label(mw):
     for w in sb.findChildren(QtGui.QLabel):
         if w.objectName() == "LiteVersion":
             return
-    lab = QtGui.QLabel("FreeCAD Lite %s  |  Built by A.S.P." % _lite_version())
+    lab = QtGui.QLabel("FreeCAD Lite %s" % _lite_version())  # r28: A.S.P. mark stays on the watermark only
     lab.setObjectName("LiteVersion")
     lab.setStyleSheet("color:#f5a623; padding:0 8px;")
     sb.addPermanentWidget(lab)

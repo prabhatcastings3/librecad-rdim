@@ -92,6 +92,9 @@ def run():
         _apply_theme(_home, _brand)
         _lite.SetInt("ThemeVersion", LITE_THEME_VERSION)
 
+    # r28: FreeCAD's own NaviCube in the 3D view corner (the navigation toolbar is hidden in ASP Model)
+    App.ParamGet("User parameter:BaseApp/Preferences/View").SetBool("ShowNaviCube", True)
+
     # Hide rarely used toolbars and panels by preference (no Qt needed, works on every start)
     _tbv = App.ParamGet("User parameter:BaseApp/MainWindow/Toolbars")
     for _n in ("Macro", "Help", "Structure", "Macro recording", "B-Spline Tools", "Visual Helpers"):

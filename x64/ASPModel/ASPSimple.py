@@ -306,7 +306,173 @@ def enforce_bars(mw=None):
         bad = True
     if bad:
         apply_simple(mw)
+    try:
+        tidy(mw)
+    except Exception as e:
+        LC.log('tidy: %s' % e)
     return bad
+
+
+# ================================================================ r28: clean window (2 rows, tree only, start screen)
+_T = {'hid_tb': set(), 'hid_act': set(), 'start': None, 'tree': None}
+STATUS_KEEP = ('LiteVersion', 'LiteUpdate')
+
+
+def tidy(mw):
+    """Every 0.7 s in ASP Model: only the tab row + one tool row (or the Simple bar), greyed tools hidden,
+    no Gesture / units in the status bar, start buttons when no part is open."""
+    from PySide import QtGui
+    import ASPGui
+    for tb in mw.findChildren(QtGui.QToolBar):
+        n = tb.objectName() or ''
+        if tb.isVisible() and (not n.startswith('ASP') or tb.property('liteMoreOf')):
+            tb.hide()                       # File, View/Navigation, Workbench selector, old wrap rows
+            _T['hid_tb'].add(n)
+    # hide greyed tools instead of showing them grey (all back while a panel is open, so a press can finish it)
+    panel = bool(Gui.Control.activeDialog())
+    bars = ASPGui._bars(mw)
+    for name in [ASPGui.tab_bar_name(t) for t, c in ASPGui.TABS] + [SIMPLE_BAR, 'ASPSmart']:
+        tb = bars.get(name)
+        if tb is None or not tb.isVisible():
+            continue
+        for a in tb.actions():
+            if isinstance(a, QtGui.QWidgetAction) or a.isSeparator():
+                continue
+            want = panel or a.isEnabled()
+            if a.isVisible() != want:
+                a.setVisible(want)
+                (_T['hid_act'].discard if want else _T['hid_act'].add)(a)
+    sb = mw.statusBar()
+    for w in sb.children():
+        if isinstance(w, (QtGui.QAbstractButton, QtGui.QLabel, QtGui.QComboBox)) and w.isVisible() \
+                and w.objectName() not in STATUS_KEEP:
+            cn = w.metaObject().className()
+            txt = w.text() if hasattr(w, 'text') else ''
+            if 'Navigation' in cn or 'Unit' in cn or 'Dimension' in cn or 'Gesture' in txt or 'mm' in txt \
+                    or txt in ('Blender', 'Gesture', 'OpenInventor', 'Touchpad', 'Revit', 'TinkerCAD', 'Maya-Gesture',
+                               'OpenCascade', 'OpenSCAD', 'CAD', 'Siemens NX', 'SolidWorks'):
+                w.hide()
+    start_screen(mw)
+
+
+def _prop_views(mw):
+    from PySide import QtGui
+    return [w for w in mw.findChildren(QtGui.QWidget) if w.metaObject().className().endswith('PropertyView')]
+
+
+def show_props(on=True):
+    """Left panel = model tree only; the View/Data properties come up on a double-click of a feature."""
+    mw = LC.mw()
+    for w in _prop_views(mw) if mw else ():
+        w.setVisible(bool(on))
+
+
+def _install_tree():
+    from PySide import QtGui, QtCore
+    if _T.get('tree') is not None:
+        return
+    mw = LC.mw()
+    trees = [w for w in mw.findChildren(QtGui.QWidget) if w.metaObject().className().endswith('TreeWidget')]
+    if not trees:
+        return
+
+    class F(QtCore.QObject):
+        def eventFilter(self, obj, ev):
+            if ev.type() == QtCore.QEvent.MouseButtonDblClick:
+                QtCore.QTimer.singleShot(50, lambda: show_props(True))
+            return False
+    f = F(mw)
+    for t in trees:
+        t.viewport().installEventFilter(f)
+    _T['tree'] = f
+
+
+def start_screen(mw):
+    """Three big buttons (New Part, Open, Recent Files) in the empty window."""
+    from PySide import QtGui, QtCore
+    mdi = mw.findChild(QtGui.QMdiArea)
+    if mdi is None:
+        return None
+    w = _T.get('start')
+    empty = not mdi.subWindowList() and App.ActiveDocument is None
+    if w is None:
+        if not empty:
+            return None
+        w = QtGui.QWidget(mdi)
+        w.setObjectName('ASPStart')
+        lay = QtGui.QHBoxLayout(w)
+        lay.setSpacing(24)
+        st = 'QPushButton{font-size:15pt;font-weight:bold;color:#202020;background:#f5a623;border-radius:8px;' \
+             'padding:18px 28px;min-width:170px}QPushButton:hover{background:#ffd27a}'
+        for text, fn in (('New Part', lambda: Gui.runCommand('Std_New')), ('Open', lambda: Gui.runCommand('Std_Open')),
+                         ('Recent Files', None)):
+            b = QtGui.QPushButton(text)
+            b.setStyleSheet(st)
+            if fn is None:
+                b.setObjectName('ASPRecent')
+                b.clicked.connect(lambda b=b: recent_menu(b))
+            else:
+                b.clicked.connect(fn)
+            lay.addWidget(b)
+        _T['start'] = w
+    if empty:
+        w.adjustSize()
+        w.move(max(0, (mdi.width() - w.width()) // 2), max(0, (mdi.height() - w.height()) // 2))
+        if not w.isVisible():
+            w.show()
+            w.raise_()
+    elif w.isVisible():
+        w.hide()
+    return w
+
+
+def recent_files():
+    g = App.ParamGet('User parameter:BaseApp/Preferences/RecentFiles')
+    out = []
+    for i in range(max(g.GetInt('RecentFiles', 4), 10)):
+        f = g.GetString('MRU%d' % i, '')
+        if f:
+            out.append(f)
+    return out
+
+
+def recent_menu(b=None):
+    from PySide import QtGui, QtCore
+    import os
+    m = QtGui.QMenu(b or LC.mw())
+    files = recent_files()
+    for f in files:
+        a = m.addAction(os.path.basename(f))
+        a.setToolTip(f)
+        a.triggered.connect(lambda checked=False, f=f: Gui.open(f) if os.path.isfile(f) else LC.info('Recent Files', 'Not found: ' + f))
+    if not files:
+        m.addAction('(no recent files yet)').setEnabled(False)
+    _T['menu'] = m
+    m.popup(b.mapToGlobal(QtCore.QPoint(0, b.height())) if b is not None else QtGui.QCursor.pos())
+    return m
+
+
+def untidy(mw=None):
+    """Leaving ASP Model: give the other workbenches their bars, buttons and property panel back."""
+    from PySide import QtGui
+    mw = mw or LC.mw()
+    if mw is None:
+        return
+    bars = {tb.objectName(): tb for tb in mw.findChildren(QtGui.QToolBar)}
+    for n in _T['hid_tb']:
+        if n in ('File', 'Workbench', 'View', 'Edit', 'Navigation', 'Clipboard', 'Std_File', 'Std_View', 'Std_Workbench'):
+            if bars.get(n) is not None:
+                bars[n].show()
+    _T['hid_tb'] = set()
+    for a in list(_T['hid_act']):
+        try:
+            a.setVisible(True)
+        except Exception:
+            pass
+    _T['hid_act'] = set()
+    show_props(True)
+    if _T.get('start') is not None:
+        _T['start'].hide()
 
 
 def toggle_simple():
@@ -445,6 +611,12 @@ def install_labels():
 def on():
     """Called when ASP Model is shown."""
     install_labels()
+    try:
+        show_props(False)
+        _install_tree()
+        tidy(LC.mw())
+    except Exception as e:
+        LC.log('tidy on: %s' % e)
     if lprefs().GetBool('HelpStrip', True):
         help_dock()
     apply_simple()
@@ -452,5 +624,9 @@ def on():
 
 def off():
     from PySide import QtGui
+    try:
+        untidy()
+    except Exception as e:
+        LC.log('untidy: %s' % e)
     if _H.get('dock') is not None:
         _H['dock'].hide()

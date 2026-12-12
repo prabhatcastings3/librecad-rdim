@@ -25,7 +25,7 @@ class ASPModelWorkbench(FreeCADGui.Workbench):
             return
         known = FreeCADGui.listCommands()
         for t, cmds in ASPGui.TABS:
-            self.appendToolbar(ASPGui.tab_bar_name(t), [c for c in cmds if c in known])
+            self.appendToolbar(ASPGui.tab_bar_name(t), [c for c in ASPGui.bar_cmds(t) if c in known])
             self.appendMenu(['&ASP Model', t], [c for c in cmds if c in known])
         try:
             import ASPSimple

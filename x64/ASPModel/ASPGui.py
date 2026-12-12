@@ -1753,29 +1753,80 @@ def _in_edit():
 
 # ================================================================ 14. ribbon tabs, 15. smart toolbar
 TABS = (
-    # r28: one entry point per tool. Moved out (still reachable): Cylinder -> Block, Ribbed/Turned/2 Views -> Shape Maker,
-    # Fuse/Cut/Common -> Combine Bodies, Model Guide + Simple Mode -> help strip / tab row, PD Revolution -> Revolve,
-    # PD Hole -> Holes, PD Linear/Polar Pattern -> Pattern, PD AdditivePipe/Loft + Lite Loft -> Sweep / Loft.
-    ('Shape', ('PartDesign_Body', 'ASP_Block', 'Part_LiteShapeMaker', 'ASP_ImportFix', 'ASP_Combine')),
-    ('Sketch', ('ASP_DrawOnFace', 'ASP_SketchOnFace', 'ASP_SnapEdges', 'ASP_TypedPoint', 'ASP_CloseSketch',
+    # r28: 4 tabs (Shape = Shape + Curves, Cut = Cut + Holes, Finish = Finish + Check, Drawing) + the Sketch tools,
+    # which show by themselves while a sketch is open. One entry point per tool: Cylinder -> Block,
+    # Ribbed/Turned/2 Views -> Shape Maker, Fuse/Cut/Common -> Combine Bodies, Model Guide -> help strip,
+    # PD Revolution -> Revolve, PD Hole -> Holes, PD Linear/Polar Pattern -> Pattern, PD AdditivePipe/Loft -> Sweep / Loft.
+    ('Shape', ('PartDesign_Body', 'ASP_Block', 'Part_LiteShapeMaker', 'ASP_DrawOnFace', 'ASP_SketchOnFace',
+               'ASP_ImportFix', 'ASP_Sweep', 'ASP_Loft', 'ASP_Revolve', 'ASP_Combine', 'ASP_Thread', 'ASP_Pipe',
+               'ASP_Surface', 'PartDesign_SubtractivePipe', 'Part_LiteBlend')),
+    ('Cut', ('ASP_EndCut', 'ASP_Slot', 'ASP_Groove', 'ASP_PushPull', 'PartDesign_Pad', 'PartDesign_Pocket',
+             'ASP_Holes', 'ASP_Pattern', 'ASP_Library', 'ASP_LibrarySave', 'PartDesign_Groove', 'Part_LiteTaper')),
+    ('Finish', ('ASP_RadiusAll', 'PartDesign_Fillet', 'PartDesign_Chamfer', 'ASP_CastDraft', 'ASP_Shell',
+                'ASP_MirrorHalf', 'ASP_CheckFix', 'ASP_History', 'ASP_Sizes', 'Std_Measure', 'ASP_Rib',
+                'PartDesign_Mirrored', 'Part_LiteRawCasting', 'Part_LiteShopTools', 'Part_CheckGeometry',
+                'Part_Lite3DSection', 'ASP_PieSettings', 'ASP_HelpStrip')),
+    ('Drawing', ('ASP_DrawingHelper', 'TechDraw_PageDefault', 'TechDraw_LiteView', 'TechDraw_LiteSection',
+                 'TechDraw_Dimension', 'TechDraw_LiteFit', 'TechDraw_LiteBalloon', 'TechDraw_Hatch',
+                 'TechDraw_PageTemplate', 'TechDraw_LiteBatchExport', 'Part_LiteOpSheet')),
+    ('Sketch', ('ASP_SnapEdges', 'ASP_TypedPoint', 'ASP_CloseSketch',
                 'Sketcher_CreatePolyline', 'Sketcher_CreateLine', 'Sketcher_CreateRectangle', 'Sketcher_CreateCircle',
                 'Sketcher_CreateArc', 'Sketcher_CreateSlot', 'Sketcher_CreateFillet', 'Sketcher_Trimming',
                 'Sketcher_Projection', 'Sketcher_External', 'Sketcher_Dimension', 'Sketcher_ConstrainCoincidentUnified',
                 'Sketcher_ConstrainCoincident', 'Sketcher_ConstrainHorizontal', 'Sketcher_ConstrainVertical',
                 'Sketcher_ToggleConstruction', 'Sketcher_ValidateSketch', 'Sketcher_LeaveSketch')),
-    ('Cut', ('ASP_EndCut', 'ASP_Slot', 'ASP_Groove', 'ASP_PushPull', 'PartDesign_Pad', 'PartDesign_Pocket',
-             'PartDesign_Groove', 'Part_LiteTaper')),
-    ('Holes', ('ASP_Holes', 'ASP_Library', 'ASP_LibrarySave', 'ASP_Pattern')),
-    ('Curves', ('ASP_Sweep', 'ASP_Loft', 'ASP_Revolve', 'ASP_Thread', 'ASP_Pipe', 'ASP_Surface',
-                'PartDesign_SubtractivePipe', 'Part_LiteBlend')),
-    ('Finish', ('ASP_RadiusAll', 'PartDesign_Fillet', 'PartDesign_Chamfer', 'ASP_CastDraft', 'ASP_Shell', 'ASP_Rib',
-                'ASP_MirrorHalf', 'PartDesign_Mirrored', 'Part_LiteRawCasting', 'Part_LiteShopTools')),
-    ('Check', ('ASP_CheckFix', 'ASP_History', 'ASP_Sizes', 'Std_Measure', 'Part_CheckGeometry', 'Part_Lite3DSection',
-               'ASP_PieSettings', 'ASP_HelpStrip')),
-    ('Drawing', ('ASP_DrawingHelper', 'TechDraw_PageDefault', 'TechDraw_PageTemplate', 'TechDraw_LiteView',
-                 'TechDraw_LiteSection', 'TechDraw_Dimension', 'TechDraw_Hatch', 'TechDraw_LiteFit',
-                 'TechDraw_LiteBalloon', 'TechDraw_LiteBatchExport', 'Part_LiteOpSheet')),
 )
+VISIBLE_TABS = ('Shape', 'Cut', 'Finish', 'Drawing')
+OLD_TAB = {'Curves': 'Shape', 'Holes': 'Cut', 'Check': 'Finish'}
+# rarely used tools: one "More" dropdown per tab (still in the ASP Model menu and Space search)
+MORE = {
+    'Shape': ('ASP_Thread', 'ASP_Pipe', 'ASP_Surface', 'PartDesign_SubtractivePipe', 'Part_LiteBlend', 'ASP_Combine'),
+    'Cut': ('ASP_Library', 'ASP_LibrarySave', 'PartDesign_Groove', 'Part_LiteTaper'),
+    'Finish': ('ASP_Rib', 'PartDesign_Mirrored', 'Part_LiteRawCasting', 'Part_CheckGeometry', 'Part_Lite3DSection',
+               'ASP_PieSettings', 'ASP_HelpStrip'),
+    'Drawing': ('TechDraw_Hatch', 'TechDraw_PageTemplate', 'TechDraw_LiteBatchExport', 'Part_LiteOpSheet'),
+    'Sketch': ('Sketcher_Projection', 'Sketcher_External', 'Sketcher_ConstrainCoincident', 'Sketcher_ToggleConstruction',
+               'Sketcher_ValidateSketch'),
+}
+
+
+def bar_cmds(t):
+    return [c for c in dict(TABS).get(t, ()) if c not in MORE.get(t, ())]
+
+
+def _more_button(tb, t):
+    """'More' dropdown at the end of a tab bar."""
+    from PySide import QtGui
+    if tb.property('aspMore') or not MORE.get(t):
+        return
+    tb.setProperty('aspMore', True)
+    b = QtGui.QToolButton(tb)
+    b.setText('More')
+    b.setToolTip('Tools used less often')
+    b.setPopupMode(QtGui.QToolButton.InstantPopup)
+    b.setToolButtonStyle(QtCore_().Qt.ToolButtonTextOnly)
+    b.setStyleSheet('QToolButton{font-weight:bold;padding:4px 10px}')
+    m = QtGui.QMenu(b)
+    known = Gui.listCommands()
+    for c in MORE[t]:
+        if c not in known:
+            continue
+        try:
+            info = Gui.Command.get(c).getInfo() or {}
+        except Exception:
+            info = {}
+        a = m.addAction(qicon(info.get('pixmap') or ''), (info.get('menuText') or c).replace('&', ''))
+        a.setToolTip(info.get('toolTip') or '')
+        a.triggered.connect(lambda checked=False, c=c: (finish_task(c), Gui.runCommand(c)))
+    b.setMenu(m)
+    tb.addWidget(b)
+
+
+def QtCore_():
+    from PySide import QtCore
+    return QtCore
+
+
 LITE_BARS = ('LiteToolbar', 'LiteDrawingToolbar', 'Custom_Lite', 'Custom_LiteDrawing', 'Lite', 'Lite Drawing')
 _RIB = {'tab': None, 'timer': None, 'prev': None}
 
@@ -1834,10 +1885,9 @@ def show_tab(name):
                 mw.insertToolBarBreak(tb)
         except Exception:
             pass
-        LC.fit_toolbar(tb, mw.width() - 16)
     tabs = _RIB.get('tabs')
     if tabs is not None:
-        names = [t for t, c in TABS]
+        names = list(VISIBLE_TABS)
         if name in names and tabs.currentIndex() != names.index(name):
             tabs.blockSignals(True)
             tabs.setCurrentIndex(names.index(name))
@@ -1859,11 +1909,11 @@ def ribbon_on():
         tabbar = QtGui.QToolBar('ASP Model tabs', mw)
         tabbar.setObjectName('ASPTabs')
         tabs = QtGui.QTabBar()
-        for t, cmds in TABS:
+        for t in VISIBLE_TABS:
             tabs.addTab(t)
         tabs.setExpanding(False)
         tabs.setStyleSheet('QTabBar::tab{padding:4px 14px;font-weight:bold} QTabBar::tab:selected{color:#f5a623}')
-        tabs.currentChanged.connect(lambda i: show_tab(TABS[i][0]))
+        tabs.currentChanged.connect(lambda i: show_tab(VISIBLE_TABS[i]))
         tabbar.addWidget(tabs)
         sbtn = QtGui.QPushButton('  Simple Mode  ')
         sbtn.setStyleSheet('QPushButton{color:#202020;background:#f5a623;font-weight:bold;padding:3px 10px}')
@@ -1888,7 +1938,10 @@ def ribbon_on():
         if tb is None:
             continue
         tb.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
-    show_tab(prefs().GetString('Tab', 'Shape') if prefs().GetString('Tab', 'Shape') in [t for t, c in TABS] else 'Shape')
+        tb.setIconSize(QtCore.QSize(24, 24))
+        _more_button(tb, t)
+    st = OLD_TAB.get(prefs().GetString('Tab', 'Shape'), prefs().GetString('Tab', 'Shape'))
+    show_tab(st if st in VISIBLE_TABS else 'Shape')
     smart_on()
     keep_sketch_here()
     install_filters()
@@ -1962,6 +2015,12 @@ class _SelObs(object):
         self.pending = False
         if _asp_active():
             keep_sketch_here()
+            try:
+                if not Gui.Selection.getSelection():
+                    import ASPSimple
+                    ASPSimple.show_props(False)     # r28: properties only while a double-clicked feature is picked
+            except Exception:
+                pass
         refresh_smart()
 
     def addSelection(self, doc, obj, sub, pnt):

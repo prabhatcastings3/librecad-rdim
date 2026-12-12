@@ -5,8 +5,27 @@ import os, sys, time, traceback, glob
 import FreeCAD as App, FreeCADGui as Gui, Part
 from PySide import QtGui, QtCore
 R = []
+def _flush():
+    try: open(os.environ.get('LITE_GUI_RESULT', '/tmp/gui-result.txt'),'w').write('\n'.join(R))
+    except Exception: pass
 def ok(n, c, d=''):
-    R.append('%s  %s  %s' % ('PASS' if c else 'FAIL', n, d))
+    R.append('%s  %s  %s' % ('PASS' if c else 'FAIL', n, str(d)[:300])); _flush()
+_MG={}
+def _modal_guard():
+    # r28: a modal pop-up would hang the test: close it and report it
+    try:
+        w=QtGui.QApplication.activeModalWidget()
+        prev=_MG.get('w'); _MG['w']=w
+        if w is not None and w.isVisible() and w is prev:
+            if True:
+                R.append('FAIL modal pop-up closed by test: %s / %s' % (w.windowTitle(), ' '.join(l.text() for l in w.findChildren(QtGui.QLabel))[:200])); _flush()
+                w.close()
+    except Exception: pass
+    QtCore.QTimer.singleShot(3000, _modal_guard)
+def _watchdog():
+    R.append('FAIL watchdog: test hung'); _flush(); os._exit(0)
+QtCore.QTimer.singleShot(3000, _modal_guard)
+QtCore.QTimer.singleShot(370000, _watchdog)
 def pump(s=1.0):
     t=time.time()
     while time.time()-t<s:
@@ -55,6 +74,15 @@ def main():
         ok('ASP tabs shown', 'ASPTabs' in vis, vis)
         lab=[w.text() for w in mw.statusBar().findChildren(QtGui.QLabel) if w.objectName()=='LiteVersion']
         ok('version label r28', lab and 'r28' in lab[0], lab)
+        sbar=[ (w.metaObject().className(), w.text() if hasattr(w,'text') else '') for w in mw.statusBar().children() if isinstance(w, QtGui.QWidget) and w.isVisible()]
+        ok('r28 status bar: no Gesture / units', not [x for x in sbar if 'Gesture' in x[1] or 'Navigation' in x[0] or 'mm' in x[1]] and lab and 'A.S.P' not in lab[0], sbar)
+        ok('r28 two rows: only ASP bars visible', vis and not [n for n in vis if not n.startswith('ASP')], vis)
+        ok('r28 4 tabs', ASPGui_tabs()==4, ASPGui_tabs())
+        st=mw.findChild(QtGui.QWidget, 'ASPStart')
+        ok('r28 start screen buttons', st is not None and st.isVisible() and len(st.findChildren(QtGui.QPushButton))==3)
+        import ASPSimple
+        ok('r28 properties hidden, tree shown', not [w for w in ASPSimple._prop_views(mw) if w.isVisible()], len(ASPSimple._prop_views(mw)))
+        ok('r28 NaviCube on', App.ParamGet('User parameter:BaseApp/Preferences/View').GetBool('ShowNaviCube', False))
         ok('r28 fresh start: no Simple bar, no Model Guide dock', 'ASP Simple' not in vis and not [d for d in mw.findChildren(QtGui.QDockWidget) if d.objectName()=='ASPModelGuide' and d.isVisible()], vis)
         import ASPGui, ASPGeo as G, ASPCheck as C
         V=App.Vector
@@ -229,6 +257,9 @@ def r28_gui(doc, mw):
         if sb is not None: sb.show()
         pump(1.6)
         ok('r28 simple bar hidden when Simple Mode off', sb is not None and not sb.isVisible())
+        st=mw.findChild(QtGui.QWidget, 'ASPStart'); ok('r28 start screen hidden with a part open', st is None or not st.isVisible())
+        tb=A._bars(mw).get(A.tab_bar_name(A._RIB.get('tab') or 'Shape'))
+        ok('r28 More dropdown on tab bar', tb is not None and [b for b in tb.findChildren(QtGui.QToolButton) if b.text()=='More'])
         m=S.guide_popup(S._H.get('guide')); pump(0.3); ok('r28 guide popup from strip', m.isVisible() and len(m.actions())>8); m.close()
         pads=[o for o in doc.Objects if o.TypeId=='PartDesign::Pad']
         pad=pads[-1]; n=len(doc.Objects)
@@ -255,7 +286,10 @@ def r28_gui(doc, mw):
             try: f.reject()
             except Exception: pass
     except Exception:
-        R.append('FAIL r28 exception ' + traceback.format_exc())
+        R.append('FAIL r28 exception ' + traceback.format_exc()); _flush()
+def ASPGui_tabs():
+    import ASPGui
+    t=ASPGui._RIB.get('tabs'); return t.count() if t is not None else -1
 def ASPGui_edit():
     import ASPGui
     return ASPGui._editing_sketch()
