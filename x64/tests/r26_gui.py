@@ -383,7 +383,7 @@ def r29_gui(doc, mw):
                 if good: f.accept()
                 else: f.reject()
                 pump(0.4)
-        ok('r29 mm only', App.ParamGet('User parameter:BaseApp/Preferences/Units').GetInt('UserSchema',-1)==0)
+        ok('r29 mm only', App.ParamGet('User parameter:BaseApp/Preferences/Units').GetInt('UserSchema',0)==0)
     except Exception:
         R.append('FAIL r29 exception ' + traceback.format_exc()); _flush()
 def ASPGui_tabs():

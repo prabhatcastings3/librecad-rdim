@@ -1976,7 +1976,7 @@ def force_mm():
             App.Units.setSchema(0)
     except Exception:
         pass
-    return App.ParamGet('User parameter:BaseApp/Preferences/Units').GetInt('UserSchema', -1) == 0
+    return g.GetInt('UserSchema', 0) == 0
 
 
 def add_polyline(sk, pts, close=False):
