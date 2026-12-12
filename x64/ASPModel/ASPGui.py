@@ -1797,10 +1797,13 @@ def bar_cmds(t):
 def _more_button(tb, t):
     """'More' dropdown at the end of a tab bar."""
     from PySide import QtGui
-    if tb.property('aspMore') or not MORE.get(t):
+    if not MORE.get(t):
         return
-    tb.setProperty('aspMore', True)
+    for x in tb.findChildren(QtGui.QToolButton, 'ASPMore'):
+        if x.isVisibleTo(tb) or tb.widgetForAction(tb.actions()[-1]) is x:
+            return                  # FreeCAD clears workbench bars on a workbench switch: add it again then
     b = QtGui.QToolButton(tb)
+    b.setObjectName('ASPMore')
     b.setText('More')
     b.setToolTip('Tools used less often')
     b.setPopupMode(QtGui.QToolButton.InstantPopup)

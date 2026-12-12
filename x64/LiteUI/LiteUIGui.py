@@ -19,6 +19,61 @@ LITE_HIDE_TB = ("Macro", "Help", "Structure", "Macro recording",
 LITE_HIDE_DOCK = ("Python console", "Report view", "Selection view")
 LITE_HIDE_MENU = ("&Macro",)
 
+def _light():
+    return App.ParamGet("User parameter:BaseApp/Preferences/Mod/Lite").GetString("Theme", "Graphite") == "FreeCAD"
+
+
+def _theme_menu(mw):
+    """r28: Edit > Theme > Lite Graphite / FreeCAD Default (menu only, no toolbar button)."""
+    from PySide import QtGui
+    edit = None
+    for act in mw.menuBar().actions():
+        if act.menu() is not None and act.text().replace("&", "") == "Edit":
+            edit = act.menu()
+    if edit is None or edit.findChild(QtGui.QMenu, "LiteThemeMenu") is not None:
+        return
+    m = QtGui.QMenu("Theme", edit)
+    m.setObjectName("LiteThemeMenu")
+    grp = QtGui.QActionGroup(m) if hasattr(QtGui, "QActionGroup") else None
+    cur = App.ParamGet("User parameter:BaseApp/Preferences/Mod/Lite").GetString("Theme", "Graphite")
+    for key, text in (("Graphite", "Lite Graphite"), ("FreeCAD", "FreeCAD Default")):
+        a = m.addAction(text + ("  (current)" if key == cur else ""))
+        a.setCheckable(True)
+        a.setChecked(key == cur)
+        if grp is not None:
+            grp.addAction(a)
+        a.triggered.connect(lambda checked=False, key=key: switch_theme(key))
+    edit.addSeparator()
+    edit.addMenu(m)
+
+
+def switch_theme(key):
+    from PySide import QtGui
+    import LiteInit
+    LiteInit.set_theme(key)
+    mw = _main_window()
+    try:  # live where FreeCAD allows it; the full look comes with the next start
+        if hasattr(Gui, "reloadStyleSheet"):
+            Gui.reloadStyleSheet()
+    except Exception as e:
+        App.Console.PrintLog("LiteUI theme reload: %s\n" % e)
+    try:
+        _wm.paint()
+    except Exception:
+        pass
+    try:
+        import ASPSimple
+        ASPSimple.font_step(0)      # help strip colours follow the theme
+    except Exception:
+        pass
+    for m in mw.menuBar().findChildren(QtGui.QMenu, "LiteThemeMenu"):
+        m.deleteLater()
+    from PySide import QtCore
+    QtCore.QTimer.singleShot(200, lambda: _theme_menu(mw))
+    mw.statusBar().showMessage("Theme: %s. Close and start FreeCAD Lite again for the full look." %
+                               ("FreeCAD Default" if key == "FreeCAD" else "Lite Graphite"), 15000)
+
+
 class _Watermark(object):
     """Centred 'FreeCAD Lite - Built by A.S.P.' mark behind the documents."""
 
@@ -34,7 +89,7 @@ class _Watermark(object):
         vp = self.mdi.viewport()
         w, h = max(vp.width(), 10), max(vp.height(), 10)
         canvas = QtGui.QPixmap(w, h)
-        canvas.fill(QtGui.QColor("#16191e"))
+        canvas.fill(QtGui.QColor("#d9dde2" if _light() else "#16191e"))
         if self.pix is None:
             self.pix = QtGui.QPixmap(os.path.join(_BRAND, "watermark.png"))
         if not self.pix.isNull():
@@ -174,7 +229,7 @@ def _lite_cleanup(*args):
         else:
             App.Console.PrintLog("LiteUI: main window not available\n")
         return
-    for step in (_make_lite_toolbar, _style_toolbars, _hide_docks, _hide_menus):
+    for step in (_make_lite_toolbar, _style_toolbars, _hide_docks, _hide_menus, _theme_menu):
         try:
             step(mw)
         except Exception as e:

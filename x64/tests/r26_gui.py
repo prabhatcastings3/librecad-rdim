@@ -260,7 +260,7 @@ def r28_gui(doc, mw):
         st=mw.findChild(QtGui.QWidget, 'ASPStart'); ok('r28 start screen hidden with a part open', st is None or not st.isVisible())
         tb=A._bars(mw).get(A.tab_bar_name(A._RIB.get('tab') or 'Shape'))
         ok('r28 More dropdown on tab bar', tb is not None and [b for b in tb.findChildren(QtGui.QToolButton) if b.text()=='More'],
-           (A._RIB.get('tab'), tb.property('aspMore') if tb else None, A._RIB.get('more_err'), [b.text() for b in tb.findChildren(QtGui.QToolButton)][-4:] if tb else None))
+           (A._RIB.get('tab'), len(tb.findChildren(QtGui.QToolButton,'ASPMore')) if tb else None, A._RIB.get('more_err'), [b.text() for b in tb.findChildren(QtGui.QToolButton)][-4:] if tb else None))
         m=S.guide_popup(S._H.get('guide')); pump(0.3); ok('r28 guide popup from strip', m.isVisible() and len(m.actions())>8); m.close()
         pads=[o for o in doc.Objects if o.TypeId=='PartDesign::Pad']
         if not pads:
@@ -290,6 +290,13 @@ def r28_gui(doc, mw):
         for f in list(A.SM._OPEN):
             try: f.reject()
             except Exception: pass
+        import LiteUIGui
+        tm=[m for m in mw.menuBar().findChildren(QtGui.QMenu, 'LiteThemeMenu')]
+        ok('r28 Edit > Theme menu', bool(tm) and len(tm[0].actions())==2, [a.text() for a in tm[0].actions()] if tm else None)
+        LiteUIGui.switch_theme('FreeCAD'); pump(0.6)
+        ok('r28 FreeCAD theme: saved + readable strip', S.lprefs().GetString('Theme','')=='FreeCAD' and '#202020' in S._H['label'].styleSheet())
+        LiteUIGui.switch_theme('Graphite'); pump(0.6)
+        ok('r28 back to Graphite', S.lprefs().GetString('Theme','')=='Graphite' and '#e8e8e8' in S._H['label'].styleSheet())
     except Exception:
         R.append('FAIL r28 exception ' + traceback.format_exc()); _flush()
 def ASPGui_tabs():

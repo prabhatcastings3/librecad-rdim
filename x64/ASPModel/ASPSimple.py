@@ -41,7 +41,17 @@ HINT = 'Point at a tool to see what it does.&nbsp;&nbsp;&nbsp;<b style="color:#f
        '<b style="color:#f5a623">right-click</b> = pie menu&nbsp;&nbsp;|&nbsp;&nbsp;<b style="color:#f5a623">Guide</b> = the 4 steps'
 
 
+def _tone(h):
+    return h.replace('#f5a623', '#9a5a00') if light() else h
+
+
+def light():
+    return lprefs().GetString('Theme', 'Graphite') == 'FreeCAD'
+
+
 def _style(size):
+    if light():   # r28: FreeCAD Default theme - dark text on light grey
+        return ('QLabel{color:#202020;background:#eef0f2;padding:0px 6px;font-size:%dpt}' % size)
     return ('QLabel{color:#e8e8e8;background:#262a2e;padding:0px 6px;font-size:%dpt}' % size)
 
 
@@ -75,18 +85,20 @@ def help_dock():
     dw.setTitleBarWidget(QtGui.QWidget())
     dw.setAllowedAreas(QtCore.Qt.BottomDockWidgetArea)
     w = QtGui.QWidget()
-    w.setStyleSheet('background:#262a2e')
+    w.setStyleSheet('background:%s' % ('#eef0f2' if light() else '#262a2e'))
     lay = QtGui.QHBoxLayout(w)
     lay.setContentsMargins(2, 1, 2, 1)
     lay.setSpacing(3)
-    lab = QtGui.QLabel(HINT)
+    lab = QtGui.QLabel(_tone(HINT))
     lab.setWordWrap(True)
     lab.setTextFormat(QtCore.Qt.RichText)
     lab.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
     lab.setStyleSheet(_style(lprefs().GetInt('HelpFont', 11)))
     lab.setSizePolicy(QtGui.QSizePolicy.Expanding, QtGui.QSizePolicy.Fixed)
     lay.addWidget(lab, 1)
-    bs = 'QPushButton{color:#f5a623;background:#33383d;border:1px solid #555;padding:1px 5px;font-size:8pt;font-weight:bold}' \
+    bs = ('QPushButton{color:#8a5a00;background:#ffffff;border:1px solid #aaa;padding:1px 5px;font-size:8pt;font-weight:bold}'
+          if light() else
+          'QPushButton{color:#f5a623;background:#33383d;border:1px solid #555;padding:1px 5px;font-size:8pt;font-weight:bold}') + \
          'QPushButton:checked{background:#f5a623;color:#202020}'
     guide = QtGui.QPushButton('Guide')
     guide.setToolTip('The 4 modelling steps with their tools (was the Model Guide panel)')
@@ -142,6 +154,7 @@ def font_step(d):
     lprefs().SetInt('HelpFont', s)
     if _H.get('label') is not None:
         _H['label'].setStyleSheet(_style(s))
+        _H['dock'].widget().setStyleSheet('background:%s' % ('#eef0f2' if light() else '#262a2e'))
         _fit_height()
     return s
 
@@ -175,7 +188,7 @@ def show_help(title, text, steps=(), sticky=None, force=False):
     if steps:
         h += '<br>' + '&nbsp;&nbsp;&nbsp;'.join('<b style="color:#f5a623">%d.</b> %s' % (i + 1, _esc(s))
                                                for i, s in enumerate(steps[:3]))
-    lab.setText(h)
+    lab.setText(_tone(h))
     return True
 
 

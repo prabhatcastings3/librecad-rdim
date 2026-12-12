@@ -70,6 +70,39 @@ def _apply_theme(home, brand):
     App.ParamGet("User parameter:BaseApp/Preferences/NaviCube").SetUnsigned("Color", _hexcol("#cfd5dc"))
 
 
+LITE_PREF = "User parameter:BaseApp/Preferences/Mod/Lite"
+
+
+def _apply_freecad_theme(home):
+    """r28: FreeCAD's stock look (its Light preference pack, its own 3D background colours)."""
+    for pack in ("FreeCAD Light", "FreeCAD Classic"):
+        cfg = os.path.join(home, "data", "Gui", "PreferencePacks", pack, pack + ".cfg")
+        if os.path.exists(cfg):
+            try:
+                _apply_cfg(cfg)
+            except Exception as e:
+                App.Console.PrintWarning("LiteUI theme: %s\n" % e)
+            break
+    mw = App.ParamGet("User parameter:BaseApp/Preferences/MainWindow")
+    if "ASP" in mw.GetString("ThemeStyleParametersFile", "") or mw.GetString("Theme", "") == "ASP Graphite":
+        mw.SetString("ThemeStyleParametersFile", "")
+        mw.SetString("Theme", "FreeCAD Light")
+
+
+def set_theme(name, home=None, brand=None):
+    """'Graphite' (Lite dark) or 'FreeCAD' (stock). Saved in Mod/Lite Theme; FreeCAD reads it at the next start."""
+    home = home or App.getHomePath()
+    brand = brand or os.path.join(os.path.dirname(os.path.abspath(__file__)), "brand")
+    if name == "FreeCAD":
+        _apply_freecad_theme(home)
+    else:
+        name = "Graphite"
+        _apply_theme(home, brand)
+    App.ParamGet(LITE_PREF).SetString("Theme", name)
+    App.ParamGet(LITE_PREF).SetString("ThemeApplied", name)
+    return name
+
+
 def run():
     if os.environ.get("FREECAD_LITE") != "1":
         return
@@ -88,9 +121,12 @@ def run():
 
     # Theme: applied once (the user can still change it later in Preferences)
     _lite = App.ParamGet("User parameter:BaseApp/Preferences/Lite")
-    if _lite.GetInt("ThemeVersion", 0) < LITE_THEME_VERSION:
+    _th = App.ParamGet(LITE_PREF).GetString("Theme", "Graphite")
+    if _lite.GetInt("ThemeVersion", 0) < LITE_THEME_VERSION and _th != "FreeCAD":
         _apply_theme(_home, _brand)
         _lite.SetInt("ThemeVersion", LITE_THEME_VERSION)
+    if App.ParamGet(LITE_PREF).GetString("ThemeApplied", "Graphite") != _th:   # r28: Edit > Theme choice
+        set_theme(_th, _home, _brand)
 
     # r28: FreeCAD's own NaviCube in the 3D view corner (the navigation toolbar is hidden in ASP Model)
     App.ParamGet("User parameter:BaseApp/Preferences/View").SetBool("ShowNaviCube", True)
