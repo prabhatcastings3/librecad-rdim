@@ -236,6 +236,8 @@ def r27_gui(doc, mw):
         Gui.ActiveDocument.resetEdit(); pump(0.3)
         def acc():
             d=S._DOF.get('dlg')
+            w=QtGui.QApplication.activeModalWidget()
+            if d is None and w is not None and w.windowTitle().startswith('Draw on Face'): d=w
             if d is not None: d.accept()
             else: QtCore.QTimer.singleShot(300, acc)
         QtCore.QTimer.singleShot(500, acc)
