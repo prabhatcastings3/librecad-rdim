@@ -347,8 +347,8 @@ def tidy(mw):
         if isinstance(w, (QtGui.QAbstractButton, QtGui.QLabel, QtGui.QComboBox)) and w.isVisible() \
                 and w.objectName() not in STATUS_KEEP:
             cn = w.metaObject().className()
-            txt = w.text() if hasattr(w, 'text') else ''
-            if 'Navigation' in cn or 'Unit' in cn or 'Dimension' in cn or 'Gesture' in txt or 'mm' in txt \
+            txt = (w.text() if hasattr(w, 'text') else '').strip()
+            if cn in ('IndicatorButton', 'QPushButton') or 'Navigation' in cn or 'Unit' in cn or 'Dimension' in cn or 'Gesture' in txt or 'mm' in txt \
                     or txt in ('Blender', 'Gesture', 'OpenInventor', 'Touchpad', 'Revit', 'TinkerCAD', 'Maya-Gesture',
                                'OpenCascade', 'OpenSCAD', 'CAD', 'Siemens NX', 'SolidWorks'):
                 w.hide()

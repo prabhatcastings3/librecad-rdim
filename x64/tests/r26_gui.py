@@ -75,7 +75,7 @@ def main():
         lab=[w.text() for w in mw.statusBar().findChildren(QtGui.QLabel) if w.objectName()=='LiteVersion']
         ok('version label r28', lab and 'r28' in lab[0], lab)
         sbar=[ (w.metaObject().className(), w.text() if hasattr(w,'text') else '') for w in mw.statusBar().children() if isinstance(w, QtGui.QWidget) and w.isVisible()]
-        ok('r28 status bar: no Gesture / units', not [x for x in sbar if 'Gesture' in x[1] or 'Navigation' in x[0] or 'mm' in x[1]] and lab and 'A.S.P' not in lab[0], sbar)
+        ok('r28 status bar: no Gesture / units', not [x for x in sbar if 'Gesture' in x[1] or 'Navigation' in x[0] or 'mm' in x[1] or x[0] in ('IndicatorButton','QPushButton')] and lab and 'A.S.P' not in lab[0], sbar)
         ok('r28 two rows: only ASP bars visible', vis and not [n for n in vis if not n.startswith('ASP')], vis)
         ok('r28 4 tabs', ASPGui_tabs()==4, ASPGui_tabs())
         st=mw.findChild(QtGui.QWidget, 'ASPStart')
