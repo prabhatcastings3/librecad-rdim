@@ -233,15 +233,14 @@ def r27_gui(doc, mw):
         ok('r27 step text', 'Step 1 of 3' in S._H['label'].text())
         c=sk.getGlobalPlacement().inverse().multVec(body.Tip.Shape.getElement(face(body.Tip.Shape, V(0,0,1))).CenterOfMass)
         G.add_polyline(sk, [(c.x-10,c.y-10),(c.x+10,c.y-10),(c.x+10,c.y+10),(c.x-10,c.y+10)], close=True); doc.recompute()
-        Gui.ActiveDocument.resetEdit(); pump(0.3)
         def acc():
             d=S._DOF.get('dlg')
             w=QtGui.QApplication.activeModalWidget()
             if d is None and w is not None and w.windowTitle().startswith('Draw on Face'): d=w
             if d is not None: d.accept()
             else: QtCore.QTimer.singleShot(300, acc)
-        QtCore.QTimer.singleShot(500, acc)
-        pump(4.5)
+        QtCore.QTimer.singleShot(500, acc)     # r29: armed before the sketch closes (the popup can open within 0.3 s)
+        Gui.ActiveDocument.resetEdit(); pump(4.8)
         pads=[o for o in doc.Objects if o.TypeId=='PartDesign::Pad']
         ok('r27 closing the sketch asks Pull/Push and makes Pull out', bool(pads) and pads[-1].Label.startswith('Pull out'), [p.Label for p in pads])
     except Exception:
