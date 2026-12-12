@@ -293,8 +293,14 @@ def r28_gui(doc, mw):
             except Exception: pass
         import LiteUIGui
         pump(1.0)
-        ed=[a.menu() for a in mw.menuBar().actions() if a.menu() is not None and a.text().replace('&','')=='Edit']
-        tm=[x for x in [LiteUIGui._find_theme_menu(ed[0]) if ed else None] if x is not None]
+        tm=[]
+        for i in range(6):
+            try:
+                ed=[a.menu() for a in mw.menuBar().actions() if a.menu() is not None and a.text().replace('&','')=='Edit']
+                tm=[x for x in [LiteUIGui._find_theme_menu(ed[0]) if ed else None] if x is not None]
+                break
+            except RuntimeError:
+                pump(0.8)
         ok('r28 Edit > Theme menu', bool(tm) and len(tm[0].actions())==2, ([a.text() for a in tm[0].actions()] if tm else None, [a.text() for a in mw.menuBar().actions()], S._T.get('theme_err')))
         LiteUIGui.switch_theme('FreeCAD'); pump(0.6)
         ok('r28 FreeCAD theme: saved + readable strip', S.lprefs().GetString('Theme','')=='FreeCAD' and '#202020' in S._H['label'].styleSheet())
@@ -317,8 +323,13 @@ def r29_gui(doc, mw):
         sb=S._H.get('simple'); t0=sb.text(); sb.click(); pump(0.8); t1=sb.text(); on=S.simple_on(); sb.click(); pump(0.8)
         ok('r29 strip Simple Mode ON/OFF', t0=='Simple Mode: OFF' and t1=='Simple Mode: ON' and on and not S.simple_on() and sb.text()=='Simple Mode: OFF', (t0,t1))
         def menu(name):
-            m=[a.menu() for a in mw.menuBar().actions() if a.menu() is not None and a.text().replace('&','')==name]
-            return [x.text().replace('&','') for x in m[0].actions()] if m else []
+            for i in range(6):
+                try:
+                    m=[a.menu() for a in mw.menuBar().actions() if a.menu() is not None and a.text().replace('&','')==name]
+                    return [x.text().replace('&','') for x in m[0].actions()] if m else []
+                except RuntimeError:
+                    pump(0.8)
+            return ['(menu deleted)']
         ok('r29 View > Simple Mode', 'Simple Mode' in menu('View'), menu('View')[-6:])
         ok('r29 ASP Model > Theme', 'Theme' in menu('ASP Model'), menu('ASP Model')[-4:])
         m=A.run_theme(); pump(0.2); ok('r29 Theme popup', len(m.actions())==2); m.close()

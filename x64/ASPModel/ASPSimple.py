@@ -403,6 +403,33 @@ def tidy(mw):
         LiteUIGui._theme_menu(mw)      # FreeCAD rebuilds its menus on a workbench switch
     except Exception as e:
         _T['theme_err'] = str(e)
+    try:
+        view_menu_entry(mw)
+    except Exception as e:
+        _T['view_err'] = str(e)
+
+
+def view_menu_entry(mw):
+    """r29: View > Simple Mode, put back after FreeCAD rebuilds its menus."""
+    view = None
+    for act in mw.menuBar().actions():
+        try:
+            m = act.menu()
+            if m is not None and act.text().replace('&', '') == 'View':
+                view = m
+                m.actions()
+        except RuntimeError:        # a menu FreeCAD is deleting right now: next tick
+            return None
+    if view is None:
+        return None
+    for a in view.actions():
+        if a.objectName() == 'ASPViewSimple':
+            return a
+    a = view.addAction('Simple Mode')
+    a.setObjectName('ASPViewSimple')
+    a.setToolTip('Big everyday buttons only, or all ASP Model tabs')
+    a.triggered.connect(lambda checked=False: toggle_simple())
+    return a
 
 
 def _prop_views(mw):

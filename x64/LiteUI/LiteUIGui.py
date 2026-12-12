@@ -37,10 +37,13 @@ def _theme_menu(mw):
     """r28: Edit > Theme > Lite Graphite / FreeCAD Default (menu only, no toolbar button)."""
     from PySide import QtGui
     edit = None
-    for act in mw.menuBar().actions():
-        if act.menu() is not None and act.text().replace("&", "") == "Edit":
-            edit = act.menu()
-    if edit is None or _find_theme_menu(edit) is not None:
+    try:
+        for act in mw.menuBar().actions():
+            if act.menu() is not None and act.text().replace("&", "") == "Edit":
+                edit = act.menu()
+        if edit is None or _find_theme_menu(edit) is not None:
+            return
+    except RuntimeError:     # r29: FreeCAD is rebuilding its menus right now - next tick
         return
     m = QtGui.QMenu("Theme", edit)
     m.setObjectName("LiteThemeMenu")
