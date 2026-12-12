@@ -67,6 +67,11 @@ COMMANDS = (
      'Open the PDF / DXF beside the model, click a dimension to put it in the size box (inch -> mm)', 'drawing', False),
     ('ASP_ImportFix', 'run_import', 'Import & Fix', 'Open STEP / IGES / STL / DXF, repair, make solid, put in a Body', 'import', False),
     ('ASP_CommandSearch', 'run_search', 'Find a Tool', 'Type a tool name and press Enter (Space in the 3D view)', 'search', False),
+    ('ASP_DrawOnFace', 'run_draw_on_face', 'Draw on Face',
+     'Click a flat face, draw a closed shape, then Pull Out (add) or Push In (remove) by a typed depth', 'sketchface', True),
+    ('ASP_SimpleMode', 'run_simple_mode', 'Simple Mode',
+     'Switch between the big everyday buttons and all ASP Model tabs', 'smart', False),
+    ('ASP_HelpStrip', 'run_help_strip', 'Help Strip', 'Show or hide the help strip at the bottom', 'guide', False),
     ('ASP_PieSettings', 'run_pie_settings', 'Pie Menu Settings', 'Pick the 8 tools of the right-click pie menu', 'pie', False),
 )
 

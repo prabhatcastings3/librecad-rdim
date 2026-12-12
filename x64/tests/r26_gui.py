@@ -54,7 +54,7 @@ def main():
         ok('Lite bars hidden in ASP', not [n for n in vis if n.startswith('Lite') or n.startswith('Custom_Lite')], vis)
         ok('ASP tabs shown', 'ASPTabs' in vis, vis)
         lab=[w.text() for w in mw.statusBar().findChildren(QtGui.QLabel) if w.objectName()=='LiteVersion']
-        ok('version label r26', lab and 'r26' in lab[0], lab)
+        ok('version label r27', lab and 'r27' in lab[0], lab)
         import ASPGui, ASPGeo as G, ASPCheck as C
         V=App.Vector
         doc=App.newDocument('T'); pump(0.5)
@@ -173,9 +173,47 @@ def main():
         ok('back in ASP: tabs, no Lite bars', 'ASPTabs' in vis and not [n for n in vis if n.startswith('Lite')], vis)
         fn='/tmp/t26.FCStd'; doc.saveAs(fn); App.closeDocument(doc.Name); d2=App.openDocument(fn); d2.recompute(); pump(0.5)
         bad=[t for o,t,fl,bb in C.history(d2) if fl]
+        r27_gui(d2, mw)
         ok('saved file reopens and recomputes', not bad and any(o.Name.startswith('EndCut') for o in d2.Objects), bad)
     except Exception:
         R.append('FAIL exception ' + traceback.format_exc())
     open(os.environ.get('LITE_GUI_RESULT', '/tmp/gui-result.txt'),'w').write('\n'.join(R))
     os._exit(0)
+def r27_gui(doc, mw):
+    try:
+        import ASPSimple as S, ASPGeo as G
+        V=App.Vector
+        hd=S._H.get('dock')
+        ok('r27 help strip docked at bottom', hd is not None and hd.isVisible() and not hd.isFloating()
+           and mw.dockWidgetArea(hd)==QtCore.Qt.BottomDockWidgetArea)
+        S.show_help('Holes', 'Drill and tap', S.STEPS['ASP_Holes'], force=True)
+        ok('r27 help text', 'Heli-Coil' in S._H['label'].text())
+        s0=S.lprefs().GetInt('HelpFont',14); S.font_step(1); ok('r27 A+ saved', S.lprefs().GetInt('HelpFont',14)==s0+1); S.font_step(-1)
+        S.toggle_simple(); pump(0.8)
+        vis=[tb.objectName() for tb in mw.findChildren(QtGui.QToolBar) if tb.isVisible()]
+        ok('r27 simple mode: big bar only', 'ASP Simple' in vis and 'ASPTabs' not in vis and 'ASP Holes' not in vis, vis)
+        S.toggle_simple(); pump(0.8)
+        vis=[tb.objectName() for tb in mw.findChildren(QtGui.QToolBar) if tb.isVisible()]
+        ok('r27 simple mode off: tabs back', 'ASP Simple' not in vis and 'ASPTabs' in vis, vis)
+        b=G.basic_shape(doc,'Block',None,Length=100,Width=80,Height=30); body=G.body_of(b); doc.recompute()
+        sel(doc, body.Tip, face(body.Tip.Shape, V(0,0,1)))
+        sk=S.draw_on_face(); pump(0.8)
+        ok('r27 draw on face opens sketch', sk is not None and ASPGui_edit() is not None)
+        ok('r27 step text', 'Step 1 of 3' in S._H['label'].text())
+        c=sk.getGlobalPlacement().inverse().multVec(body.Tip.Shape.getElement(face(body.Tip.Shape, V(0,0,1))).CenterOfMass)
+        G.add_polyline(sk, [(c.x-10,c.y-10),(c.x+10,c.y-10),(c.x+10,c.y+10),(c.x-10,c.y+10)], close=True); doc.recompute()
+        Gui.ActiveDocument.resetEdit(); pump(0.3)
+        def acc():
+            d=S._DOF.get('dlg')
+            if d is not None: d.accept()
+            else: QtCore.QTimer.singleShot(300, acc)
+        QtCore.QTimer.singleShot(500, acc)
+        pump(2.5)
+        pads=[o for o in doc.Objects if o.TypeId=='PartDesign::Pad']
+        ok('r27 closing the sketch asks Pull/Push and makes Pull out', bool(pads) and pads[-1].Label.startswith('Pull out'), [p.Label for p in pads])
+    except Exception:
+        R.append('FAIL r27 exception ' + traceback.format_exc())
+def ASPGui_edit():
+    import ASPGui
+    return ASPGui._editing_sketch()
 QtCore.QTimer.singleShot(6000, main)

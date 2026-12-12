@@ -444,6 +444,7 @@ def run_holes():
               ('HoleType', 'Type', 'choice', 'Drilled', G.HOLE_TYPES),
               ('Diameter', 'Drill diameter', 'num', 10.0, (0.1, 10000, 0.5, ' mm')),
               ('Thread', 'Thread (tapped / helicoil)', 'text', 'M12', 'M12, 1/2-13 UNC, 1.25-7 UNC'),
+              ('HeliSize', 'Heli-Coil size (fills the core)', 'choice', G.HELICOIL_NONE, G.HELICOIL_NAMES),
               ('Depth', 'Depth', 'num', 20.0, MM),
               ('Through', 'Through all', 'check', False, None),
               ('CBoreDia', 'Counterbore / spotface dia', 'num', 18.0, MM),
@@ -459,17 +460,51 @@ def run_holes():
 
     def build(v, made):
         b, tip, subs = _face_target(v, 'face', made)
-        vals = dict((k, v[k]) for k, l, kk, d, e in fields if k != 'face')
+        vals = dict((k, v[k]) for k, l, kk, d, e in fields if k not in ('face', 'HeliSize'))
+        row = G.helicoil_row(v['HeliSize'])
+        if row is not None:
+            vals['Thread'] = row[1]
+            vals['HoleType'] = 'Helicoil core'
         vals['CountX'] = int(round(vals['CountX']))
         vals['CountY'] = int(round(vals['CountY']))
         f = G.holes(b, subs[0], made, **vals)
         msg = [C.describe(f)]
         if v['HoleType'] in ('Tapped', 'Helicoil core'):
             th = G.parse_thread(v['Thread'])
-            msg.append('tap drill %.2f, helicoil core %.1f (check the insert maker chart)' % (th['tap'], th['helicoil']))
+            msg.append('tap drill %.2f, helicoil core %g%s (check the insert maker chart)'
+                       % (th['tap'], th['helicoil'], (' - ' + th['helicoil_note']) if th.get('helicoil_note') else ''))
         return f, msg
-    _form('Holes & Bolt Pattern', 'Click the face. One hole: type X, Y. A pattern: grid count and spacing '
+    f = _form('Holes & Bolt Pattern', 'Click the face. One hole: type X, Y. A pattern: grid count and spacing '
           '(e.g. 2 x 2 at 38.1 x 101.6), or a typed X,Y list.', fields, build)
+
+    def heli(i):
+        row = G.helicoil_row(f.w['HeliSize'].currentText())
+        if row is None:
+            return
+        f.w['Thread'].setText(row[1])
+        f.w['HoleType'].setCurrentIndex(list(G.HOLE_TYPES).index('Helicoil core'))
+        f.w['Diameter'].setValue(row[2])
+    try:
+        f.w['HeliSize'].currentIndexChanged.connect(heli)
+    except Exception:
+        pass
+    return f
+
+
+# ================================================================ r27 Simple Mode / help strip / Draw on Face
+def run_draw_on_face():
+    import ASPSimple
+    ASPSimple.draw_on_face()
+
+
+def run_simple_mode():
+    import ASPSimple
+    ASPSimple.toggle_simple()
+
+
+def run_help_strip():
+    import ASPSimple
+    ASPSimple.toggle_help()
 
 
 def run_library():
@@ -1651,8 +1686,8 @@ def _in_edit():
 TABS = (
     ('Shape', ('PartDesign_Body', 'ASP_Block', 'ASP_Cylinder', 'Part_LiteShapeMaker', 'Part_LiteRibbed',
                'Part_LiteTurned', 'Part_LiteTwoView', 'ASP_ImportFix', 'ASP_Combine', 'Part_Fuse', 'Part_Cut',
-               'Part_Common', 'ASP_ModelGuide')),
-    ('Sketch', ('ASP_SketchOnFace', 'ASP_SnapEdges', 'ASP_TypedPoint', 'ASP_CloseSketch',
+               'Part_Common', 'ASP_ModelGuide', 'ASP_SimpleMode')),
+    ('Sketch', ('ASP_DrawOnFace', 'ASP_SketchOnFace', 'ASP_SnapEdges', 'ASP_TypedPoint', 'ASP_CloseSketch',
                 'Sketcher_CreatePolyline', 'Sketcher_CreateLine', 'Sketcher_CreateRectangle', 'Sketcher_CreateCircle',
                 'Sketcher_CreateArc', 'Sketcher_CreateSlot', 'Sketcher_CreateFillet', 'Sketcher_Trimming',
                 'Sketcher_Projection', 'Sketcher_External', 'Sketcher_Dimension', 'Sketcher_ConstrainCoincidentUnified',
@@ -1668,7 +1703,7 @@ TABS = (
     ('Finish', ('ASP_RadiusAll', 'PartDesign_Fillet', 'PartDesign_Chamfer', 'ASP_CastDraft', 'ASP_Shell', 'ASP_Rib',
                 'ASP_MirrorHalf', 'PartDesign_Mirrored', 'Part_LiteRawCasting', 'Part_LiteShopTools')),
     ('Check', ('ASP_CheckFix', 'ASP_History', 'ASP_Sizes', 'Std_Measure', 'Part_CheckGeometry', 'Part_Lite3DSection',
-               'ASP_CommandSearch', 'ASP_PieSettings')),
+               'ASP_CommandSearch', 'ASP_PieSettings', 'ASP_HelpStrip')),
     ('Drawing', ('ASP_DrawingHelper', 'TechDraw_PageDefault', 'TechDraw_PageTemplate', 'TechDraw_LiteView',
                  'TechDraw_LiteSection', 'TechDraw_Dimension', 'TechDraw_Hatch', 'TechDraw_LiteFit',
                  'TechDraw_LiteBalloon', 'TechDraw_LiteBatchExport', 'Part_LiteOpSheet')),
@@ -1704,8 +1739,17 @@ def show_tab(name):
     from PySide import QtGui
     mw = LC.mw()
     bars = _bars(mw)
+    try:
+        import ASPSimple
+        if ASPSimple.simple_on() and name != 'Sketch':
+            _RIB['tab'] = name
+            ASPSimple.apply_simple(mw)
+            return
+    except ImportError:
+        pass
     _RIB['tab'] = name
-    prefs().SetString('Tab', name)
+    if name != 'Sketch' or not _editing_sketch():
+        prefs().SetString('Tab', name)
     for t, cmds in TABS:
         tb = bars.get(tab_bar_name(t))
         if tb is None:
@@ -1756,6 +1800,11 @@ def ribbon_on():
         lab = QtGui.QLabel('   Space = find a tool   |   right-click = pie menu')
         lab.setStyleSheet('color:#9aa4ae')
         tabbar.addWidget(lab)
+        sbtn = QtGui.QPushButton('  Simple Mode  ')
+        sbtn.setStyleSheet('QPushButton{color:#202020;background:#f5a623;font-weight:bold;padding:3px 10px}')
+        sbtn.setToolTip('Big everyday buttons only (press Simple Mode again on that bar to come back)')
+        sbtn.clicked.connect(lambda: guard('Simple Mode', run_simple_mode))
+        tabbar.addWidget(sbtn)
         mw.addToolBarBreak(QtCore.Qt.TopToolBarArea)
         mw.addToolBar(QtCore.Qt.TopToolBarArea, tabbar)
         _RIB['tabs'] = tabs
@@ -1778,6 +1827,11 @@ def ribbon_on():
     smart_on()
     keep_sketch_here()
     install_filters()
+    try:
+        import ASPSimple
+        ASPSimple.on()
+    except Exception as e:
+        LC.log('simple mode: %s' % e)
     LC.install_toolbar_fit(mw)
     if _RIB.get('timer') is None:
         tm = QtCore.QTimer(mw)
@@ -1804,6 +1858,11 @@ def ribbon_off():
         if n in ('ASPTabs', 'ASPSmart') or n.startswith('ASP ') or base.startswith('ASP '):
             tb.hide()
     smart_off()
+    try:
+        import ASPSimple
+        ASPSimple.off()
+    except Exception:
+        pass
 
 
 def _watch_edit():
@@ -1813,6 +1872,11 @@ def _watch_edit():
         if _RIB.get('on'):
             ribbon_off()
         return
+    try:
+        import ASPSimple
+        ASPSimple.tick()
+    except Exception as e:
+        LC.log('draw on face: %s' % e)
     sk = _editing_sketch()
     if sk is not None and _RIB.get('tab') != 'Sketch':
         _RIB['prev'] = _RIB.get('tab')

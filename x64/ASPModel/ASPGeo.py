@@ -502,6 +502,10 @@ def add_feature(body, cls, name, made=None, **vals):
     _vp(fp)
     doc.recompute()
     check_feature(fp)
+    try:
+        auto_label(fp)
+    except Exception:
+        pass
     return fp
 
 
@@ -1913,3 +1917,180 @@ def open_ends(sk):
                        Vector(getattr(g, 'EndPoint', Vector(1e9, 0, 0))).sub(v).Length < 1e-6 for g in external_geos(sk)):
                 out.append((i, p, v))
     return out
+
+
+# ================================================================ r27: Heli-Coil table, plain names, Draw on Face cut
+# Heli-Coil (STI) tap drill / core sizes. Always check the insert maker's chart for the class of fit.
+# (label, thread text, core mm, note)
+HELICOIL = (
+    ('M5x0.8', 'M5', 5.2, 'STI drill 5.2'),
+    ('M6x1', 'M6', 6.3, 'STI drill 6.3'),
+    ('M8x1.25', 'M8', 8.4, 'STI drill 8.4'),
+    ('M10x1.5', 'M10', 10.5, 'STI drill 10.5'),
+    ('M12x1.75', 'M12', 12.5, 'STI drill 12.5'),
+    ('M16x2', 'M16', 16.5, 'STI drill 16.5'),
+    ('M20x2.5', 'M20', 20.75, 'STI drill 20.75'),
+    ('M24x3', 'M24', 25.0, 'STI drill 25'),
+    ('#10-24 UNC', '#10-24', 5.16, 'STI drill 13/64'),
+    ('1/4-20 UNC', '1/4-20', 6.75, 'STI drill 17/64'),
+    ('5/16-18 UNC', '5/16-18', 8.43, 'STI drill Q'),
+    ('3/8-16 UNC', '3/8-16', 10.26, 'STI drill X'),
+    ('1/2-13 UNC', '1/2-13', 13.10, 'STI drill 33/64'),
+    ('5/8-11 UNC', '5/8-11', 16.67, 'STI drill 21/32'),
+    ('3/4-10 UNC', '3/4-10', 19.84, 'STI drill 25/32'),
+    ('1-8 UNC', '1-8', 26.99, 'STI drill 1-1/16'),
+    ('1.25-7 UNC', '1.25-7', 32.9, 'STI minor 32.53-32.97 (ASME B18.29.1), core 32.9'),
+)
+HELICOIL_NONE = '(type the thread)'
+HELICOIL_NAMES = (HELICOIL_NONE,) + tuple('%s  core %g' % (a, c) for a, t, c, n in HELICOIL)
+
+
+def helicoil_row(text):
+    """Row of HELICOIL for a typed thread or a dropdown name, else None."""
+    if not text or text == HELICOIL_NONE:
+        return None
+    for row in HELICOIL:
+        if text == row[0] or text.startswith(row[0] + '  core'):
+            return row
+    try:
+        th = _parse_thread_raw(text)
+    except Exception:
+        return None
+    for row in HELICOIL:
+        r = _parse_thread_raw(row[1])
+        if abs(r['major'] - th['major']) < 0.02 and abs(r['pitch'] - th['pitch']) < 0.002:
+            return row
+    return None
+
+
+_parse_thread_raw = parse_thread
+
+
+def parse_thread(text):  # noqa: F811 - same as before, helicoil core from the table when listed
+    th = _parse_thread_raw(text)
+    row = None
+    for r in HELICOIL:
+        try:
+            rr = _parse_thread_raw(r[1])
+        except Exception:
+            continue
+        if abs(rr['major'] - th['major']) < 0.02 and abs(rr['pitch'] - th['pitch']) < 0.002:
+            row = r
+            break
+    if row is not None:
+        th['helicoil'] = row[2]
+        th['helicoil_note'] = row[3]
+    return th
+
+
+_DEFAULT_NAMES = ('Pad', 'Pocket', 'Hole', 'Holes', 'Fillet', 'Chamfer', 'Slot', 'Step', 'SizePocket', 'PushPull',
+                  'Groove', 'EndCut', 'RadiusAll', 'Rib', 'Draft', 'Thickness')
+
+
+def plain_name(o):
+    """Short shop-floor name for a feature, or None."""
+    t = o.TypeId
+    px = getattr(o, 'Proxy', None)
+    k = type(px).__name__ if px is not None else ''
+    try:
+        if t == 'PartDesign::Pad':
+            return 'Pull out %g mm' % o.Length.Value if o.Type not in ('ThroughAll', 1) else 'Pull out through all'
+        if t == 'PartDesign::Pocket':
+            return 'Push in through all' if o.Type in ('ThroughAll', 1) else 'Push in %g mm' % o.Length.Value
+        if t == 'PartDesign::Hole':
+            return 'Hole dia %g mm' % o.Diameter.Value
+        if t == 'PartDesign::Fillet':
+            return 'Round R%g mm' % o.Radius.Value
+        if t == 'PartDesign::Chamfer':
+            return 'Chamfer %g mm' % o.Size.Value
+        if k == 'PushPull':
+            d = o.Distance.Value
+            return '%s %g mm' % ('Pull out' if d >= 0 else 'Push in', abs(d))
+        if k == 'Holes':
+            n = len(px.points(o))
+            ht = o.HoleType
+            what = {'Helicoil core': 'helicoil', 'Tapped': 'tapped', 'Counterbore': 'counterbored',
+                    'Spotface': 'spotfaced'}.get(ht, '')
+            s = '%d %shole%s' % (n, what + ' ' if what else '', '' if n == 1 else 's')
+            if ht in ('Helicoil core', 'Tapped'):
+                s += ' ' + o.Thread
+            elif ht == 'Drilled':
+                s += ' dia %g mm' % o.Diameter.Value
+            return s
+        if k == 'SlotPocket':
+            kind = o.Kind.split(' (')[0]
+            if 'lot' in kind or 'Step' in o.Kind:
+                return '%s %g wide' % ('Step' if 'Step' in o.Kind else 'Slot', o.Width.Value)
+            return 'Pocket %g x %g mm' % (o.Length.Value, o.Width.Value)
+        if k == 'RadiusAll':
+            return 'Round all R%g mm' % o.Radius.Value
+        if px is not None and t == 'PartDesign::FeaturePython' and getattr(type(px), 'describe', None) not in (None, Feature.describe):
+            return px.describe(o).split(',')[0][:40]
+    except Exception:
+        return None
+    return None
+
+
+def auto_label(o):
+    """Give a feature its plain name unless the user renamed it. Returns the new label or None."""
+    import re
+    nm = plain_name(o)
+    if not nm:
+        return None
+    lab = o.Label
+    prev = getattr(o, 'LiteAutoLabel', None)
+    base = re.sub(r'\d+$', '', lab)
+    default = lab == o.Name or base in _DEFAULT_NAMES or base == re.sub(r'\d+$', '', o.Name)
+    if not (default or (prev and lab.startswith(prev))):
+        return None
+    if prev == nm and lab.startswith(nm):
+        return None
+    if 'LiteAutoLabel' not in o.PropertiesList:
+        try:
+            o.addProperty('App::PropertyString', 'LiteAutoLabel', 'Lite', 'Last automatic name', 4)
+        except Exception:
+            o.addProperty('App::PropertyString', 'LiteAutoLabel', 'Lite', 'Last automatic name')
+    o.LiteAutoLabel = nm
+    o.Label = nm   # FreeCAD adds 001 by itself if the name is taken
+    return o.Label
+
+
+def label_all(doc):
+    n = 0
+    for o in doc.Objects:
+        if o.TypeId.startswith('PartDesign::') and o.TypeId != 'PartDesign::Body':
+            if auto_label(o):
+                n += 1
+    return n
+
+
+CUT_MODES = ('Pull out', 'Push in', 'Through all')
+
+
+def sketch_cut(sk, mode='Pull out', depth=10.0, feat=None):
+    """Draw on Face step 3: Pad (pull out) or Pocket (push in / through all) from the sketch,
+    in the sketch's Body. Pass feat to change an existing one (live preview). Returns the feature."""
+    body = body_of(sk)
+    if body is None:
+        raise UserError('The sketch is not in a Body.')
+    want = 'PartDesign::Pad' if mode == 'Pull out' else 'PartDesign::Pocket'
+    if feat is not None and feat.TypeId != want:
+        remove_feature(feat)
+        feat = None
+    if feat is None:
+        feat = body.newObject(want, 'Pad' if want.endswith('Pad') else 'Pocket')
+        feat.Profile = sk
+        try:
+            sk.Visibility = False
+        except Exception:
+            pass
+    if mode == 'Through all':
+        feat.Type = 'ThroughAll'
+    else:
+        feat.Type = 'Length'
+        if depth <= 0:
+            raise UserError('Depth must be more than 0.')
+        feat.Length = float(depth)
+    feat.Document.recompute()
+    auto_label(feat)
+    return feat

@@ -896,13 +896,20 @@ except Exception as e:
     traceback.print_exc()
     check('ASP model r26', False, e)
 
+try:
+    import r27_simple
+    r27_simple.run(check)
+except Exception as e:
+    traceback.print_exc()
+    check('ASP simple r27', False, e)
+
 
 def _r26_static():
     """GUI files compile; every ASP tool on the tabs / smart bar / pie has a command and a function."""
     import ast
     import py_compile
     d = os.path.join(os.path.dirname(os.path.abspath(SRC)), 'ASPModel')
-    for f in ('ASPGui.py', 'ASPCmds.py', 'InitGui.py', 'Init.py', 'ASPGeo.py', 'ASPCheck.py'):
+    for f in ('ASPGui.py', 'ASPCmds.py', 'InitGui.py', 'Init.py', 'ASPGeo.py', 'ASPCheck.py', 'ASPSimple.py'):
         py_compile.compile(os.path.join(d, f), doraise=True)
     cm = ast.parse(open(os.path.join(d, 'ASPCmds.py')).read())
     cmds = {}
@@ -919,7 +926,7 @@ def _r26_static():
     import re
     used = set(re.findall(r"'(ASP_[A-Za-z]+)'", src))
     check('r26 tabs / smart bar / pie use real commands', used <= set(cmds), sorted(used - set(cmds)))
-    check('r26 version', LC.LITE_VERSION == '1.1.4-r26', LC.LITE_VERSION)
+    check('r27 version', LC.LITE_VERSION == '1.1.4-r27', LC.LITE_VERSION)
 
 
 try:
