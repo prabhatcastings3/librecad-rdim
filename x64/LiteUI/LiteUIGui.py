@@ -30,18 +30,16 @@ def _theme_menu(mw):
     for act in mw.menuBar().actions():
         if act.menu() is not None and act.text().replace("&", "") == "Edit":
             edit = act.menu()
-    if edit is None or edit.findChild(QtGui.QMenu, "LiteThemeMenu") is not None:
+    if edit is None or [x for x in edit.actions() if x.menu() is not None and x.menu().objectName() == "LiteThemeMenu"]:
         return
     m = QtGui.QMenu("Theme", edit)
     m.setObjectName("LiteThemeMenu")
-    grp = QtGui.QActionGroup(m) if hasattr(QtGui, "QActionGroup") else None
+    grp = None
     cur = App.ParamGet("User parameter:BaseApp/Preferences/Mod/Lite").GetString("Theme", "Graphite")
     for key, text in (("Graphite", "Lite Graphite"), ("FreeCAD", "FreeCAD Default")):
         a = m.addAction(text + ("  (current)" if key == cur else ""))
         a.setCheckable(True)
         a.setChecked(key == cur)
-        if grp is not None:
-            grp.addAction(a)
         a.triggered.connect(lambda checked=False, key=key: switch_theme(key))
     edit.addSeparator()
     edit.addMenu(m)

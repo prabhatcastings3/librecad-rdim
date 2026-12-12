@@ -366,6 +366,11 @@ def tidy(mw):
                                'OpenCascade', 'OpenSCAD', 'CAD', 'Siemens NX', 'SolidWorks'):
                 w.hide()
     start_screen(mw)
+    try:
+        import LiteUIGui
+        LiteUIGui._theme_menu(mw)      # FreeCAD rebuilds its menus on a workbench switch
+    except Exception as e:
+        _T['theme_err'] = str(e)
 
 
 def _prop_views(mw):
