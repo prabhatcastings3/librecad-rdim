@@ -73,7 +73,7 @@ def main():
         ok('Lite bars hidden in ASP', not [n for n in vis if n.startswith('Lite') or n.startswith('Custom_Lite')], vis)
         ok('ASP tabs shown', 'ASPTabs' in vis, vis)
         lab=[w.text() for w in mw.statusBar().findChildren(QtGui.QLabel) if w.objectName()=='LiteVersion']
-        ok('version label r28', lab and 'r28' in lab[0], lab)
+        ok('version label r29', lab and 'r29' in lab[0], lab)
         sbar=[ (w.metaObject().className(), w.text() if hasattr(w,'text') else '') for w in mw.statusBar().children() if isinstance(w, QtGui.QWidget) and w.isVisible()]
         ok('r28 status bar: no Gesture / units', not [x for x in sbar if 'Gesture' in x[1] or 'Navigation' in x[0] or 'mm' in x[1] or x[0] in ('IndicatorButton','QPushButton')] and lab and 'A.S.P' not in lab[0], sbar)
         ok('r28 two rows: only ASP bars visible', vis and not [n for n in vis if not n.startswith('ASP')], vis)
@@ -204,6 +204,7 @@ def main():
         bad=[t for o,t,fl,bb in C.history(d2) if fl]
         r27_gui(d2, mw)
         r28_gui(d2, mw)
+        r29_gui(d2, mw)
         ok('saved file reopens and recomputes', not bad and any(o.Name.startswith('EndCut') for o in d2.Objects), bad)
     except Exception:
         R.append('FAIL exception ' + traceback.format_exc())
@@ -301,6 +302,78 @@ def r28_gui(doc, mw):
         ok('r28 back to Graphite', S.lprefs().GetString('Theme','')=='Graphite' and '#e8e8e8' in S._H['label'].styleSheet())
     except Exception:
         R.append('FAIL r28 exception ' + traceback.format_exc()); _flush()
+def r29_gui(doc, mw):
+    try:
+        import ASPSimple as S, ASPGui as A, ASPGeo as G
+        V=App.Vector
+        for f in list(A.SM._OPEN):
+            try: f.reject()
+            except Exception: pass
+        if Gui.ActiveDocument.getInEdit() is not None: Gui.ActiveDocument.resetEdit()
+        pump(0.5)
+        hd=S._H.get('dock')
+        names=[b.text() for b in hd.findChildren(QtGui.QPushButton)] if hd else []
+        ok('r29 strip: Undo, Redo, Simple Mode, Theme', 'Undo' in names and 'Redo' in names and 'Theme' in names and any(n.startswith('Simple Mode') for n in names), names)
+        sb=S._H.get('simple'); t0=sb.text(); sb.click(); pump(0.8); t1=sb.text(); on=S.simple_on(); sb.click(); pump(0.8)
+        ok('r29 strip Simple Mode ON/OFF', t0=='Simple Mode: OFF' and t1=='Simple Mode: ON' and on and not S.simple_on() and sb.text()=='Simple Mode: OFF', (t0,t1))
+        def menu(name):
+            m=[a.menu() for a in mw.menuBar().actions() if a.menu() is not None and a.text().replace('&','')==name]
+            return [x.text().replace('&','') for x in m[0].actions()] if m else []
+        ok('r29 View > Simple Mode', 'Simple Mode' in menu('View'), menu('View')[-6:])
+        ok('r29 ASP Model > Theme', 'Theme' in menu('ASP Model'), menu('ASP Model')[-4:])
+        m=A.run_theme(); pump(0.2); ok('r29 Theme popup', len(m.actions())==2); m.close()
+        fin=A.bar_cmds('Finish'); ok('r29 Chamfer next to Radius (Finish tab, Simple bar)', fin[fin.index('ASP_RadiusAll')+1]=='ASP_ChamferAll'
+           and S.SIMPLE_CMDS[list(S.SIMPLE_CMDS).index('ASP_RadiusAll')+1]=='ASP_ChamferAll')
+        b=G.basic_shape(doc,'Block',None,Length=120,Width=80,Height=40); body=G.body_of(b); doc.recompute()
+        Gui.Selection.clearSelection(); Gui.ActiveDocument.ActiveView.setActiveObject('pdbody', body)
+        A.guard('chamfer', A.run_chamferall); pump(0.5); f=A.SM._OPEN[-1]
+        rb=[x for x in f.d.findChildren(QtGui.QPushButton) if x.objectName()=='ASPReady']
+        ok('r29 chamfer ready sizes 0.5 / 1 / 2', [x.text() for x in rb]==['0.5 x 45\u00b0','1 x 45\u00b0','2 x 45\u00b0'], [x.text() for x in rb])
+        rb[1].click(); pump(0.8)
+        ch=[o for o in body.Group if G.finish_size(o) is not None]
+        ok('r29 one click: chamfer 1 x 45 made', ch and abs(ch[-1].Radius.Value-1)<1e-9 and ch[-1].Finish=='Chamfer', [o.Label for o in ch])
+        if ch:
+            A.edit_any(ch[-1]); pump(0.5)
+            d=[w for w in A._KEEP if isinstance(w, QtGui.QDialog) and w.objectName()=='ASPSizeBox' and w.isVisible()]
+            ok('r29 double-click chamfer: size box only', d and len(d[-1].findChildren(QtGui.QDoubleSpinBox))==1)
+            if d:
+                d[-1].findChild(QtGui.QDoubleSpinBox).setValue(2)
+                [x for x in d[-1].findChildren(QtGui.QPushButton) if x.text()=='OK' or x.text()=='&OK'][0].click(); pump(0.6)
+                ok('r29 size box changes the size', abs(ch[-1].Radius.Value-2)<1e-9 and ch[-1].isValid(), ch[-1].Radius.Value)
+        # pocket with slant, then Repeat Last on another face
+        b=G.basic_shape(doc,'Block',None,Length=200,Width=100,Height=50); body=G.body_of(b); doc.recompute()
+        sel(doc, body.Tip, face(body.Tip.Shape, V(0,0,1)))
+        form_ok(A.run_slot, lambda f: (f.w['Kind'].setCurrentIndex(0), f.w['Slant'].setValue(5)), 'r29 pocket slant')
+        n0=len(body.Group)
+        sel(doc, body.Tip, face(body.Tip.Shape, V(1,0,0)))
+        A.guard('repeat', A.run_repeat); pump(0.5)
+        ok('r29 Repeat Last on a new face', len(body.Group)==n0+1 and body.Tip.isValid() and type(body.Tip.Proxy).__name__=='SlotPocket', body.Tip.Label)
+        # Draw: no face yet -> waits, opens on the face click
+        Gui.Selection.clearSelection(); pump(0.3)
+        r=S.draw_on_face(); pump(0.3)
+        ok('r29 Draw with no face: says Click a face', r is None and 'Click a face' in S._H['label'].text() and A._editing_sketch() is None)
+        sel(doc, body.Tip, face(body.Tip.Shape, V(0,0,1))); pump(1.0)
+        sk=A._editing_sketch()
+        ok('r29 Draw opens on the face click', sk is not None)
+        if sk is not None:
+            dock=A._EASY['dock']; ed=dock.findChild(QtGui.QLineEdit)
+            c=sk.getGlobalPlacement().inverse().multVec(body.Tip.Shape.getElement(face(body.Tip.Shape, V(0,0,1))).CenterOfMass)
+            for t in ('%g,%g' % (c.x-60, c.y+30), '40', 'R15<-90'):
+                ed.setText(t); ed.returnPressed.emit(); pump(0.2)
+            ok('r29 typed length + arc by radius', len(sk.Geometry)==2 and 'Arc' in type(sk.Geometry[1]).__name__ and abs(sk.Geometry[0].length()-40)<1e-6, [type(g).__name__ for g in sk.Geometry])
+            n=len(A.SM._OPEN)
+            Gui.ActiveDocument.resetEdit(); pump(2.0)
+            ok('r29 open drawing -> Groove box', len(A.SM._OPEN)>n and 'Groove' in A.SM._OPEN[-1].d.windowTitle())
+            if len(A.SM._OPEN)>n:
+                f=A.SM._OPEN[-1]
+                f.w['Profile'].setCurrentIndex(1); f.w['Radius'].setValue(4); f.w['Depth'].setValue(4)
+                f.preview(); pump(0.5); good=f.ok.isEnabled(); ok('r29 round groove along the drawing', good, f.status.text())
+                if good: f.accept()
+                else: f.reject()
+                pump(0.4)
+        ok('r29 mm only', App.ParamGet('User parameter:BaseApp/Preferences/Units').GetInt('UserSchema',-1)==0)
+    except Exception:
+        R.append('FAIL r29 exception ' + traceback.format_exc()); _flush()
 def ASPGui_tabs():
     import ASPGui
     t=ASPGui._RIB.get('tabs'); return t.count() if t is not None else -1
