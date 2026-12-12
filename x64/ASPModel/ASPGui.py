@@ -1939,7 +1939,11 @@ def ribbon_on():
             continue
         tb.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
         tb.setIconSize(QtCore.QSize(24, 24))
-        _more_button(tb, t)
+        try:
+            _more_button(tb, t)
+        except Exception as e:
+            _RIB['more_err'] = '%s: %s' % (t, e)
+            LC.log('More button %s: %s' % (t, e))
     st = OLD_TAB.get(prefs().GetString('Tab', 'Shape'), prefs().GetString('Tab', 'Shape'))
     show_tab(st if st in VISIBLE_TABS else 'Shape')
     smart_on()

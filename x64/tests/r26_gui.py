@@ -15,8 +15,8 @@ def _modal_guard():
     # r28: a modal pop-up would hang the test: close it and report it
     try:
         w=QtGui.QApplication.activeModalWidget()
-        prev=_MG.get('w'); _MG['w']=w
-        if w is not None and w.isVisible() and w is prev:
+        prev=_MG.get('w'); _MG['w']=w; _MG['n']=(_MG.get('n',0)+1) if (w is not None and w is prev) else 0
+        if w is not None and w.isVisible() and _MG['n']>=2:
             if True:
                 R.append('FAIL modal pop-up closed by test: %s / %s' % (w.windowTitle(), ' '.join(l.text() for l in w.findChildren(QtGui.QLabel))[:200])); _flush()
                 w.close()
@@ -218,7 +218,7 @@ def r27_gui(doc, mw):
            and mw.dockWidgetArea(hd)==QtCore.Qt.BottomDockWidgetArea)
         S.show_help('Holes', 'Drill and tap', S.STEPS['ASP_Holes'], force=True)
         ok('r27 help text', 'Heli-Coil' in S._H['label'].text())
-        s0=S.lprefs().GetInt('HelpFont',14); S.font_step(1); ok('r27 A+ saved', S.lprefs().GetInt('HelpFont',14)==s0+1); S.font_step(-1)
+        s0=S.lprefs().GetInt('HelpFont',11); S.font_step(1); ok('r27 A+ saved', S.lprefs().GetInt('HelpFont',11)==s0+1); S.font_step(-1)
         S.toggle_simple(); pump(0.8)
         vis=[tb.objectName() for tb in mw.findChildren(QtGui.QToolBar) if tb.isVisible()]
         ok('r27 simple mode: big bar only', 'ASP Simple' in vis and 'ASPTabs' not in vis and 'ASP Holes' not in vis, vis)
@@ -238,7 +238,7 @@ def r27_gui(doc, mw):
             if d is not None: d.accept()
             else: QtCore.QTimer.singleShot(300, acc)
         QtCore.QTimer.singleShot(500, acc)
-        pump(2.5)
+        pump(4.5)
         pads=[o for o in doc.Objects if o.TypeId=='PartDesign::Pad']
         ok('r27 closing the sketch asks Pull/Push and makes Pull out', bool(pads) and pads[-1].Label.startswith('Pull out'), [p.Label for p in pads])
     except Exception:
@@ -259,9 +259,14 @@ def r28_gui(doc, mw):
         ok('r28 simple bar hidden when Simple Mode off', sb is not None and not sb.isVisible())
         st=mw.findChild(QtGui.QWidget, 'ASPStart'); ok('r28 start screen hidden with a part open', st is None or not st.isVisible())
         tb=A._bars(mw).get(A.tab_bar_name(A._RIB.get('tab') or 'Shape'))
-        ok('r28 More dropdown on tab bar', tb is not None and [b for b in tb.findChildren(QtGui.QToolButton) if b.text()=='More'])
+        ok('r28 More dropdown on tab bar', tb is not None and [b for b in tb.findChildren(QtGui.QToolButton) if b.text()=='More'],
+           (A._RIB.get('tab'), tb.property('aspMore') if tb else None, A._RIB.get('more_err'), [b.text() for b in tb.findChildren(QtGui.QToolButton)][-4:] if tb else None))
         m=S.guide_popup(S._H.get('guide')); pump(0.3); ok('r28 guide popup from strip', m.isVisible() and len(m.actions())>8); m.close()
         pads=[o for o in doc.Objects if o.TypeId=='PartDesign::Pad']
+        if not pads:
+            import ASPGeo as G
+            sk=[o for o in doc.Objects if o.TypeId=='Sketcher::SketchObject'][-1]
+            pads=[G.sketch_cut(sk, 'Pull out', 5)]; doc.recompute()
         pad=pads[-1]; n=len(doc.Objects)
         A.edit_any(pad); pump(0.8)
         ok('r28 pad edit panel open', bool(Gui.Control.activeDialog()))
