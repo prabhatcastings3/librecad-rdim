@@ -462,7 +462,7 @@ class ViewProvider(object):
     def setEdit(self, vobj, mode=0):
         if mode == 0:
             self.doubleClicked(vobj)
-            return True
+            return False    # r28: own window, not an edit mode left open (it blocked the next tool)
         return None
 
     def unsetEdit(self, vobj, mode=0):

@@ -926,7 +926,7 @@ def _r26_static():
     import re
     used = set(re.findall(r"'(ASP_[A-Za-z]+)'", src))
     check('r26 tabs / smart bar / pie use real commands', used <= set(cmds), sorted(used - set(cmds)))
-    check('r27 version', LC.LITE_VERSION == '1.1.4-r27', LC.LITE_VERSION)
+    check('r28 version', LC.LITE_VERSION == '1.1.4-r28', LC.LITE_VERSION)
 
 
 try:

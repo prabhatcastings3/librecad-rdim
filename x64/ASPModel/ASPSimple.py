@@ -37,8 +37,28 @@ def lprefs():
 
 
 # ================================================================ 1. help strip
+HINT = 'Point at a tool to see what it does.&nbsp;&nbsp;&nbsp;<b style="color:#f5a623">Space</b> = find a tool&nbsp;&nbsp;|&nbsp;&nbsp;' \
+       '<b style="color:#f5a623">right-click</b> = pie menu&nbsp;&nbsp;|&nbsp;&nbsp;<b style="color:#f5a623">Guide</b> = the 4 steps'
+
+
 def _style(size):
-    return ('QLabel{color:#e8e8e8;background:#262a2e;padding:4px 8px;font-size:%dpt}' % size)
+    return ('QLabel{color:#e8e8e8;background:#262a2e;padding:0px 6px;font-size:%dpt}' % size)
+
+
+def _fit_height():
+    """r28: the strip is never taller than 2 text lines (+ a few px); it does not squeeze the 3D view."""
+    from PySide import QtGui
+    dw, lab = _H.get('dock'), _H.get('label')
+    if dw is None or lab is None:
+        return 0
+    f = QtGui.QFont(lab.font())
+    f.setPointSize(lprefs().GetInt('HelpFont', 11))
+    h = 2 * QtGui.QFontMetrics(f).lineSpacing() + 8
+    h = max(h, 30)
+    lab.setFixedHeight(h)
+    dw.widget().setFixedHeight(h + 4)
+    dw.setFixedHeight(h + 4)
+    return h + 4
 
 
 def help_dock():
@@ -51,20 +71,25 @@ def help_dock():
         return dw
     dw = QtGui.QDockWidget('Help', mw)
     dw.setObjectName('ASPHelpStrip')
-    dw.setFeatures(QtGui.QDockWidget.DockWidgetClosable)   # no floating over the model / bars
+    dw.setFeatures(QtGui.QDockWidget.NoDockWidgetFeatures)   # r28: no title bar, not floating, not resizable
+    dw.setTitleBarWidget(QtGui.QWidget())
     dw.setAllowedAreas(QtCore.Qt.BottomDockWidgetArea)
     w = QtGui.QWidget()
     w.setStyleSheet('background:#262a2e')
     lay = QtGui.QHBoxLayout(w)
-    lay.setContentsMargins(4, 2, 4, 2)
-    lab = QtGui.QLabel('Point at a tool to see what it does.')
+    lay.setContentsMargins(2, 1, 2, 1)
+    lay.setSpacing(3)
+    lab = QtGui.QLabel(HINT)
     lab.setWordWrap(True)
     lab.setTextFormat(QtCore.Qt.RichText)
-    lab.setStyleSheet(_style(lprefs().GetInt('HelpFont', 14)))
-    lab.setSizePolicy(QtGui.QSizePolicy.Expanding, QtGui.QSizePolicy.Preferred)
+    lab.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+    lab.setStyleSheet(_style(lprefs().GetInt('HelpFont', 11)))
+    lab.setSizePolicy(QtGui.QSizePolicy.Expanding, QtGui.QSizePolicy.Fixed)
     lay.addWidget(lab, 1)
-    bs = 'QPushButton{color:#f5a623;background:#33383d;border:1px solid #555;padding:3px 8px;font-weight:bold}' \
+    bs = 'QPushButton{color:#f5a623;background:#33383d;border:1px solid #555;padding:1px 5px;font-size:8pt;font-weight:bold}' \
          'QPushButton:checked{background:#f5a623;color:#202020}'
+    guide = QtGui.QPushButton('Guide')
+    guide.setToolTip('The 4 modelling steps with their tools (was the Model Guide panel)')
     pin = QtGui.QPushButton('Pin')
     pin.setCheckable(True)
     pin.setToolTip('Keep this text until you press Pin again')
@@ -72,25 +97,52 @@ def help_dock():
     bigger = QtGui.QPushButton('A+')
     smaller = QtGui.QPushButton('A-')
     hide = QtGui.QPushButton('Hide')
-    hide.setToolTip('Hide the help strip (bring it back with the Help button)')
-    for b in (pin, bigger, smaller, hide):
+    hide.setToolTip('Hide the help strip (bring it back with the Help Strip button)')
+    for b in (guide, pin, bigger, smaller, hide):
         b.setStyleSheet(bs)
-        lay.addWidget(b, 0, QtCore.Qt.AlignTop)
+        b.setFixedHeight(20)
+        lay.addWidget(b, 0, QtCore.Qt.AlignVCenter)
+    guide.clicked.connect(lambda: guide_popup(guide))
     bigger.clicked.connect(lambda: font_step(1))
     smaller.clicked.connect(lambda: font_step(-1))
     hide.clicked.connect(lambda: set_help_visible(False))
     dw.setWidget(w)
     mw.addDockWidget(QtCore.Qt.BottomDockWidgetArea, dw)
-    _H.update(dock=dw, label=lab, pin=pin)
+    _H.update(dock=dw, label=lab, pin=pin, guide=guide)
+    _fit_height()
     install_hover()
     return dw
 
 
+def guide_popup(anchor=None):
+    """r28: Model Guide folded into the help strip: a small menu of the 4 steps, step text goes in the strip."""
+    from PySide import QtGui, QtCore
+    import ASPGui
+    m = QtGui.QMenu(LC.mw())
+    known = Gui.listCommands()
+    for title, pic, text, cmds in ASPGui.GUIDE:
+        m.addSection(title)
+        for c in cmds:
+            if c not in known:
+                continue
+            t, tip, st = help_for_command(c)
+            a = m.addAction(ASPGui.qicon((Gui.Command.get(c).getInfo() or {}).get('pixmap') or ''), '   ' + (t or c))
+            a.setToolTip(tip)
+            a.hovered.connect(lambda title=title, text=text: show_help(title, text))
+            a.triggered.connect(lambda checked=False, c=c: (ASPGui.finish_task(c), Gui.runCommand(c)))
+    _H['menu'] = m
+    show_help('Model Guide', 'Base shape - Cut - Holes - Finish. Pick a tool from the list.', force=True)
+    pos = anchor.mapToGlobal(anchor.rect().topLeft()) if anchor is not None else QtGui.QCursor.pos()
+    m.popup(pos - QtCore.QPoint(0, m.sizeHint().height()) if anchor is not None else pos)
+    return m
+
+
 def font_step(d):
-    s = max(9, min(28, lprefs().GetInt('HelpFont', 14) + d))
+    s = max(8, min(20, lprefs().GetInt('HelpFont', 11) + d))
     lprefs().SetInt('HelpFont', s)
     if _H.get('label') is not None:
         _H['label'].setStyleSheet(_style(s))
+        _fit_height()
     return s
 
 
@@ -145,6 +197,12 @@ def help_for_command(name, act=None):
     return title, text, STEPS.get(name, ())
 
 
+def _asp_bar(tb):
+    n = tb.objectName() or ''
+    base = tb.property('liteMoreOf') or ''
+    return n.startswith('ASP') or str(base).startswith('ASP')
+
+
 def install_hover():
     from PySide import QtGui, QtCore
     if _H.get('filter') is not None:
@@ -154,6 +212,15 @@ def install_hover():
     class F(QtCore.QObject):
         def eventFilter(self, obj, ev):
             try:
+                if ev.type() == QtCore.QEvent.MouseButtonPress and isinstance(obj, QtGui.QToolButton) \
+                        and isinstance(obj.parentWidget(), QtGui.QToolBar) and _asp_bar(obj.parentWidget()):
+                    act = obj.defaultAction()
+                    name = str(act.objectName() or '') if act is not None else ''
+                    if name and not name.startswith('ASP_'):     # ASP tools do it in their own command
+                        import ASPGui
+                        if ASPGui.finish_task(name) and not act.isEnabled():
+                            QtCore.QTimer.singleShot(200, lambda n=name: Gui.runCommand(n))
+                            return True
                 if ev.type() == QtCore.QEvent.Enter and isinstance(obj, QtGui.QToolButton) \
                         and isinstance(obj.parentWidget(), QtGui.QToolBar):
                     act = obj.defaultAction()
@@ -216,6 +283,32 @@ def apply_simple(mw=None):
         set_help_visible(lprefs().GetBool('HelpStrip', True))
 
 
+def enforce_bars(mw=None):
+    """r28 (every 0.7 s): Simple bar only in Simple Mode, one tab bar otherwise - FreeCAD's remembered
+    toolbar state or a workbench refresh can not bring a second set of buttons back."""
+    import ASPGui
+    mw = mw or LC.mw()
+    if mw is None:
+        return False
+    on = simple_on()
+    bars = ASPGui._bars(mw)
+    sb = bars.get(SIMPLE_BAR)
+    bad = sb is not None and (sb.isVisible() != on)
+    editing = ASPGui._editing_sketch() is not None
+    cur = ASPGui._RIB.get('tab')
+    for t, c in ASPGui.TABS:
+        tb = bars.get(ASPGui.tab_bar_name(t))
+        if tb is None or not tb.isVisible():
+            continue
+        if (on and not (t == 'Sketch' and editing)) or (not on and t != cur):
+            bad = True
+    if on and bars.get('ASPTabs') is not None and bars['ASPTabs'].isVisible():
+        bad = True
+    if bad:
+        apply_simple(mw)
+    return bad
+
+
 def toggle_simple():
     lprefs().SetBool('SimpleMode', not simple_on())
     apply_simple()
@@ -241,6 +334,15 @@ def draw_on_face():
         sk = new[-1] if new else None
     _DOF.update(sk=sk, seen=False)
     return sk
+
+
+def cancel_pending_draw(sk=None):
+    """Another tool was pressed while drawing on a face: keep the sketch, no Pull/Push popup."""
+    if _DOF.get('sk') is not None and _DOF.get('dlg') is None:
+        _DOF['sk'] = None
+        _H['sticky'] = False
+        show_help('Draw on Face', 'Sketch kept. To pull or push it later: click it and use Pad / Pocket, '
+                  'or click a face and press Draw on Face again.', force=True)
 
 
 def tick():

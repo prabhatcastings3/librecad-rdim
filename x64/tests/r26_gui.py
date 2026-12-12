@@ -54,7 +54,8 @@ def main():
         ok('Lite bars hidden in ASP', not [n for n in vis if n.startswith('Lite') or n.startswith('Custom_Lite')], vis)
         ok('ASP tabs shown', 'ASPTabs' in vis, vis)
         lab=[w.text() for w in mw.statusBar().findChildren(QtGui.QLabel) if w.objectName()=='LiteVersion']
-        ok('version label r27', lab and 'r27' in lab[0], lab)
+        ok('version label r28', lab and 'r28' in lab[0], lab)
+        ok('r28 fresh start: no Simple bar, no Model Guide dock', 'ASP Simple' not in vis and not [d for d in mw.findChildren(QtGui.QDockWidget) if d.objectName()=='ASPModelGuide' and d.isVisible()], vis)
         import ASPGui, ASPGeo as G, ASPCheck as C
         V=App.Vector
         doc=App.newDocument('T'); pump(0.5)
@@ -174,6 +175,7 @@ def main():
         fn='/tmp/t26.FCStd'; doc.saveAs(fn); App.closeDocument(doc.Name); d2=App.openDocument(fn); d2.recompute(); pump(0.5)
         bad=[t for o,t,fl,bb in C.history(d2) if fl]
         r27_gui(d2, mw)
+        r28_gui(d2, mw)
         ok('saved file reopens and recomputes', not bad and any(o.Name.startswith('EndCut') for o in d2.Objects), bad)
     except Exception:
         R.append('FAIL exception ' + traceback.format_exc())
@@ -213,6 +215,47 @@ def r27_gui(doc, mw):
         ok('r27 closing the sketch asks Pull/Push and makes Pull out', bool(pads) and pads[-1].Label.startswith('Pull out'), [p.Label for p in pads])
     except Exception:
         R.append('FAIL r27 exception ' + traceback.format_exc())
+def r28_gui(doc, mw):
+    try:
+        import ASPSimple as S, ASPGui as A
+        hd=S._H.get('dock')
+        ok('r28 help strip compact (<=60 px, no title bar)', hd is not None and hd.height()<=60 and hd.titleBarWidget() is not None, hd.height() if hd else None)
+        ok('r28 hint not on tab row', not [l for l in mw.findChildren(QtGui.QLabel) if 'pie menu' in l.text() and l is not S._H['label']])
+        ok('r28 model guide dock not open at start', not [d for d in mw.findChildren(QtGui.QDockWidget) if d.objectName()=='ASPModelGuide' and d.isVisible()])
+        allc=[c for t,cc in A.TABS for c in cc]
+        ok('r28 no tool twice on the tabs', len(allc)==len(set(allc)), [c for c in set(allc) if allc.count(c)>1])
+        bars=A._bars(mw); sb=bars.get(S.SIMPLE_BAR)
+        if S.simple_on(): S.toggle_simple(); pump(0.5)
+        if sb is not None: sb.show()
+        pump(1.6)
+        ok('r28 simple bar hidden when Simple Mode off', sb is not None and not sb.isVisible())
+        m=S.guide_popup(S._H.get('guide')); pump(0.3); ok('r28 guide popup from strip', m.isVisible() and len(m.actions())>8); m.close()
+        pads=[o for o in doc.Objects if o.TypeId=='PartDesign::Pad']
+        pad=pads[-1]; n=len(doc.Objects)
+        A.edit_any(pad); pump(0.8)
+        ok('r28 pad edit panel open', bool(Gui.Control.activeDialog()))
+        k=len(A.SM._OPEN)
+        Gui.runCommand('ASP_Block'); pump(0.8)
+        ok('r28 tool B runs on first press, panel A finished', not Gui.Control.activeDialog() and len(A.SM._OPEN)>k and Gui.ActiveDocument.getInEdit() is None)
+        ok('r28 earlier feature kept', pad.Document is not None and pad in doc.Objects)
+        try: A.SM._OPEN[-1].reject()
+        except Exception: pass
+        pump(0.4)
+        A.edit_any(pad); pump(0.8)
+        A._press_task_button(False); pump(0.8)
+        ok('r28 one X closes the panel', not Gui.Control.activeDialog())
+        doc.recompute()
+        ok('r28 X keeps earlier steps', pad in doc.Objects and pad.isValid() and len(doc.Objects)>=n-1, len(doc.Objects)-n)
+        b=[o for o in doc.Objects if o.TypeId=='PartDesign::Body'][0]
+        sel(doc, b.Tip, face(b.Tip.Shape, App.Vector(0,0,1)))
+        S.draw_on_face(); pump(0.6)
+        Gui.runCommand('ASP_History'); pump(2.0)
+        ok('r28 other tool during Draw on Face: no Pull/Push popup', S._DOF.get('dlg') is None and S._DOF.get('sk') is None and A._editing_sketch() is None)
+        for f in list(A.SM._OPEN):
+            try: f.reject()
+            except Exception: pass
+    except Exception:
+        R.append('FAIL r28 exception ' + traceback.format_exc())
 def ASPGui_edit():
     import ASPGui
     return ASPGui._editing_sketch()

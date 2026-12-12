@@ -12,8 +12,8 @@ def _ic(n):
 
 
 class _Cmd(object):
-    def __init__(self, fn, text, tip, icon, need_doc=False):
-        self.fn, self.text, self.tip, self.icon, self.need_doc = fn, text, tip, icon, need_doc
+    def __init__(self, fn, text, tip, icon, need_doc=False, name=''):
+        self.fn, self.text, self.tip, self.icon, self.need_doc, self.name = fn, text, tip, icon, need_doc, name
 
     def GetResources(self):
         return {'Pixmap': _ic(self.icon), 'MenuText': self.text, 'ToolTip': self.tip}
@@ -23,6 +23,7 @@ class _Cmd(object):
 
     def Activated(self):
         import ASPGui
+        ASPGui.finish_task(self.name)      # r28: an open task panel is finished first, so this tool runs now
         ASPGui.guard(self.text, getattr(ASPGui, self.fn))
 
 
@@ -76,4 +77,4 @@ COMMANDS = (
 )
 
 for _c, _fn, _t, _tip, _icon, _doc in COMMANDS:
-    Gui.addCommand(_c, _Cmd(_fn, _t, _tip, _icon, _doc))
+    Gui.addCommand(_c, _Cmd(_fn, _t, _tip, _icon, _doc, _c))

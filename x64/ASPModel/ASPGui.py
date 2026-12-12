@@ -52,6 +52,101 @@ def guard(title, fn, *a):
         LC.fail(title, e)
 
 
+# ---------------------------------------------------------------- r28: one task panel at a time
+SKETCH_TOOLS = ('ASP_SnapEdges', 'ASP_TypedPoint', 'ASP_CloseSketch', 'Std_Undo', 'Std_Redo')
+NO_CLOSE = ('ASP_HelpStrip', 'ASP_SimpleMode', 'ASP_CommandSearch', 'ASP_ModelGuide', 'ASP_PieSettings', 'Std_Save',
+            'Std_SaveAs', 'ASP_DrawingHelper')
+REJECT_WORDS = ('Measur', 'Select feature', 'Select a plane', 'Allow used features')
+
+
+def _simple():
+    try:
+        import ASPSimple
+        return ASPSimple.simple_on()
+    except Exception:
+        return False
+
+
+def _pump(n=4):
+    from PySide import QtGui
+    for i in range(n):
+        QtGui.QApplication.processEvents()
+
+
+def _task_view():
+    from PySide import QtGui
+    mw = LC.mw()
+    for w in mw.findChildren(QtGui.QWidget) if mw else ():
+        if w.metaObject().className().endswith('TaskView::TaskView'):
+            return w
+    return None
+
+
+def _press_task_button(accept=True):
+    """Press OK (or Close / Cancel) on the panel in Combo View > Tasks, like the user would."""
+    from PySide import QtGui
+    tv = _task_view()
+    if tv is None:
+        return False
+    txt = ' '.join([x.text() for x in tv.findChildren(QtGui.QLabel)] + [x.title() for x in tv.findChildren(QtGui.QGroupBox)]
+                   + [x.windowTitle() for x in tv.findChildren(QtGui.QWidget)])
+    if any(k in txt for k in REJECT_WORDS):
+        accept = False      # Measure / plane picker: just close, accepting would add things
+    B = QtGui.QDialogButtonBox
+    order = (B.Ok, B.Apply, B.Close, B.Cancel) if accept else (B.Close, B.Cancel)
+    for bb in tv.findChildren(B):
+        for r in order:
+            b = bb.button(r)
+            if b is not None and b.isVisible() and b.isEnabled() and not (accept and r == B.Apply):
+                b.click()
+                return True
+    return False
+
+
+def finish_task(cmd=''):
+    """Before a tool runs: a panel that is still open (sketch, Pad, Fillet, Measure ...) is finished (OK),
+    so the tool runs on the first press and nothing done before is undone. Returns True if one was closed."""
+    try:
+        cmd = cmd or ''
+        if cmd in NO_CLOSE or cmd.startswith('Std_View'):
+            return False
+        gd = Gui.ActiveDocument
+        sk = _editing_sketch()
+        if sk is not None and (cmd.startswith('Sketcher_') or cmd in SKETCH_TOOLS):
+            return False
+        busy = Gui.Control.activeDialog() or (gd is not None and gd.getInEdit() is not None)
+        if not busy:
+            return False
+        try:
+            import ASPSimple
+            ASPSimple.cancel_pending_draw(sk)   # another tool closes a Draw on Face sketch: no Pull/Push popup
+        except Exception:
+            pass
+        if sk is not None:
+            gd.resetEdit()
+            sk.Document.recompute()
+        elif Gui.Control.activeDialog():
+            _press_task_button(True)
+        _pump()
+        if Gui.Control.activeDialog():
+            Gui.Control.closeDialog()       # could not be accepted: closed, its work is kept (not undone)
+            _pump()
+        if gd is not None and gd.getInEdit() is not None:
+            gd.resetEdit()
+        try:
+            if App.getActiveTransaction():
+                App.closeActiveTransaction()    # commit: an X later never takes earlier steps away
+        except Exception:
+            pass
+        if App.ActiveDocument is not None:
+            App.ActiveDocument.recompute()
+        LC.log('finish_task: open panel finished before %s' % cmd)
+        return True
+    except Exception as e:
+        LC.log('finish_task: %s' % e)
+        return False
+
+
 def _doc():
     d = App.ActiveDocument
     if d is None:
@@ -948,10 +1043,16 @@ def edit_any(o):
     if hasattr(getattr(o, 'Proxy', None), 'PROPS'):
         edit_feature(o)
         return
+    finish_task('ASP_History')
     try:
-        Gui.ActiveDocument.setEdit(o.Name)
+        if not o.ViewObject.doubleClicked():     # opens its own 'Edit' transaction: X undoes only this edit
+            raise RuntimeError('no edit')
     except Exception:
-        run_sizes()
+        try:
+            App.setActiveTransaction('Edit ' + o.Label)
+            Gui.ActiveDocument.setEdit(o.Name)
+        except Exception:
+            run_sizes()
 
 
 # ---------------------------------------------------------------- edit an ASP feature later
@@ -1193,10 +1294,10 @@ def _show_labels(o):
 
 
 # ---------------------------------------------------------------- 7. Model Guide
-GUIDE = (('1. Base shape', 'block', 'Start with a block, a cylinder, a ribbed block, a turned shape or import a STEP.',
-          ('ASP_Block', 'ASP_Cylinder', 'Part_LiteRibbed', 'Part_LiteShapeMaker', 'ASP_ImportFix', 'ASP_SketchOnFace')),
+GUIDE = (('1. Base shape', 'block', 'Start with a block / cylinder, a Shape Maker shape (Ribbed Block, Turned) or a STEP.',
+          ('ASP_Block', 'Part_LiteShapeMaker', 'ASP_ImportFix', 'ASP_DrawOnFace')),
          ('2. Cut', 'endcut', 'Cut the ends, slots, pockets, steps and grooves. Click the face, type sizes.',
-          ('ASP_EndCut', 'ASP_Slot', 'ASP_Groove', 'ASP_PushPull', 'PartDesign_Pocket')),
+          ('ASP_EndCut', 'ASP_Slot', 'ASP_Groove', 'ASP_PushPull')),
          ('3. Holes', 'holes', 'Drilled, tapped, helicoil, counterbore. One hole or a bolt pattern.',
           ('ASP_Holes', 'ASP_Library', 'ASP_Pattern')),
          ('4. Finish', 'radiusall', 'Rounds, draft for the foundry, shell, ribs, mirror. Then Check & Fix.',
@@ -1221,46 +1322,14 @@ def _cmd_button(c, big=False):
     b.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
     b.setAutoRaise(True)
     b.setMinimumWidth(76)
-    b.clicked.connect(lambda checked=False, c=c: Gui.runCommand(c))
+    b.clicked.connect(lambda checked=False, c=c: (finish_task(c), Gui.runCommand(c)))
     return b
 
 
 def run_guide():
-    from PySide import QtGui, QtCore
-    mw = LC.mw()
-    if _GUIDE.get('dock') is not None:
-        _GUIDE['dock'].show()
-        _GUIDE['dock'].raise_()
-        return
-    dw = QtGui.QDockWidget('Model Guide', mw)
-    dw.setObjectName('ASPModelGuide')
-    sc = QtGui.QScrollArea()
-    sc.setWidgetResizable(True)
-    w = QtGui.QWidget()
-    lay = QtGui.QVBoxLayout(w)
-    for title, pic, text, cmds in GUIDE:
-        gb = QtGui.QGroupBox(title)
-        gl = QtGui.QVBoxLayout(gb)
-        top = QtGui.QHBoxLayout()
-        lab = QtGui.QLabel()
-        lab.setPixmap(QtGui.QIcon(icon(pic)).pixmap(48, 48))
-        top.addWidget(lab)
-        tl = QtGui.QLabel(text)
-        tl.setWordWrap(True)
-        top.addWidget(tl, 1)
-        gl.addLayout(top)
-        grid = QtGui.QGridLayout()
-        known = Gui.listCommands()
-        for i, c in enumerate([c for c in cmds if c in known]):
-            grid.addWidget(_cmd_button(c), i // 3, i % 3)
-        gl.addLayout(grid)
-        lay.addWidget(gb)
-    lay.addStretch(1)
-    sc.setWidget(w)
-    dw.setWidget(sc)
-    mw.addDockWidget(_right(), dw)
-    _GUIDE['dock'] = dw
-    dw.show()
+    """r28: the Model Guide is a small popup of the 4 steps (also the Guide button on the help strip)."""
+    import ASPSimple
+    ASPSimple.guide_popup()
 
 
 # ---------------------------------------------------------------- 10. Drawing to Model
@@ -1684,9 +1753,10 @@ def _in_edit():
 
 # ================================================================ 14. ribbon tabs, 15. smart toolbar
 TABS = (
-    ('Shape', ('PartDesign_Body', 'ASP_Block', 'ASP_Cylinder', 'Part_LiteShapeMaker', 'Part_LiteRibbed',
-               'Part_LiteTurned', 'Part_LiteTwoView', 'ASP_ImportFix', 'ASP_Combine', 'Part_Fuse', 'Part_Cut',
-               'Part_Common', 'ASP_ModelGuide', 'ASP_SimpleMode')),
+    # r28: one entry point per tool. Moved out (still reachable): Cylinder -> Block, Ribbed/Turned/2 Views -> Shape Maker,
+    # Fuse/Cut/Common -> Combine Bodies, Model Guide + Simple Mode -> help strip / tab row, PD Revolution -> Revolve,
+    # PD Hole -> Holes, PD Linear/Polar Pattern -> Pattern, PD AdditivePipe/Loft + Lite Loft -> Sweep / Loft.
+    ('Shape', ('PartDesign_Body', 'ASP_Block', 'Part_LiteShapeMaker', 'ASP_ImportFix', 'ASP_Combine')),
     ('Sketch', ('ASP_DrawOnFace', 'ASP_SketchOnFace', 'ASP_SnapEdges', 'ASP_TypedPoint', 'ASP_CloseSketch',
                 'Sketcher_CreatePolyline', 'Sketcher_CreateLine', 'Sketcher_CreateRectangle', 'Sketcher_CreateCircle',
                 'Sketcher_CreateArc', 'Sketcher_CreateSlot', 'Sketcher_CreateFillet', 'Sketcher_Trimming',
@@ -1694,16 +1764,14 @@ TABS = (
                 'Sketcher_ConstrainCoincident', 'Sketcher_ConstrainHorizontal', 'Sketcher_ConstrainVertical',
                 'Sketcher_ToggleConstruction', 'Sketcher_ValidateSketch', 'Sketcher_LeaveSketch')),
     ('Cut', ('ASP_EndCut', 'ASP_Slot', 'ASP_Groove', 'ASP_PushPull', 'PartDesign_Pad', 'PartDesign_Pocket',
-             'PartDesign_Revolution', 'PartDesign_Groove', 'Part_LiteTaper')),
-    ('Holes', ('ASP_Holes', 'ASP_Library', 'ASP_LibrarySave', 'PartDesign_Hole', 'ASP_Pattern', 'PartDesign_LinearPattern',
-               'PartDesign_PolarPattern')),
-    ('Curves', ('ASP_Sweep', 'ASP_Loft', 'ASP_Revolve', 'ASP_Thread', 'ASP_Pipe', 'ASP_Surface', 'ASP_Pattern',
-                'ASP_MirrorHalf', 'PartDesign_AdditivePipe', 'PartDesign_AdditiveLoft', 'PartDesign_SubtractivePipe',
-                'Part_LiteBlend', 'Part_LiteLoft')),
+             'PartDesign_Groove', 'Part_LiteTaper')),
+    ('Holes', ('ASP_Holes', 'ASP_Library', 'ASP_LibrarySave', 'ASP_Pattern')),
+    ('Curves', ('ASP_Sweep', 'ASP_Loft', 'ASP_Revolve', 'ASP_Thread', 'ASP_Pipe', 'ASP_Surface',
+                'PartDesign_SubtractivePipe', 'Part_LiteBlend')),
     ('Finish', ('ASP_RadiusAll', 'PartDesign_Fillet', 'PartDesign_Chamfer', 'ASP_CastDraft', 'ASP_Shell', 'ASP_Rib',
                 'ASP_MirrorHalf', 'PartDesign_Mirrored', 'Part_LiteRawCasting', 'Part_LiteShopTools')),
     ('Check', ('ASP_CheckFix', 'ASP_History', 'ASP_Sizes', 'Std_Measure', 'Part_CheckGeometry', 'Part_Lite3DSection',
-               'ASP_CommandSearch', 'ASP_PieSettings', 'ASP_HelpStrip')),
+               'ASP_PieSettings', 'ASP_HelpStrip')),
     ('Drawing', ('ASP_DrawingHelper', 'TechDraw_PageDefault', 'TechDraw_PageTemplate', 'TechDraw_LiteView',
                  'TechDraw_LiteSection', 'TechDraw_Dimension', 'TechDraw_Hatch', 'TechDraw_LiteFit',
                  'TechDraw_LiteBalloon', 'TechDraw_LiteBatchExport', 'Part_LiteOpSheet')),
@@ -1797,9 +1865,6 @@ def ribbon_on():
         tabs.setStyleSheet('QTabBar::tab{padding:4px 14px;font-weight:bold} QTabBar::tab:selected{color:#f5a623}')
         tabs.currentChanged.connect(lambda i: show_tab(TABS[i][0]))
         tabbar.addWidget(tabs)
-        lab = QtGui.QLabel('   Space = find a tool   |   right-click = pie menu')
-        lab.setStyleSheet('color:#9aa4ae')
-        tabbar.addWidget(lab)
         sbtn = QtGui.QPushButton('  Simple Mode  ')
         sbtn.setStyleSheet('QPushButton{color:#202020;background:#f5a623;font-weight:bold;padding:3px 10px}')
         sbtn.setToolTip('Big everyday buttons only (press Simple Mode again on that bar to come back)')
@@ -1838,12 +1903,6 @@ def ribbon_on():
         tm.timeout.connect(_watch_edit)
         tm.start(700)
         _RIB['timer'] = tm
-    if prefs().GetBool('GuideAtStart', True) and not _RIB.get('guided'):
-        _RIB['guided'] = True
-        try:
-            run_guide()
-        except Exception as e:
-            LC.log('guide: %s' % e)
 
 
 def ribbon_off():
@@ -1875,6 +1934,7 @@ def _watch_edit():
     try:
         import ASPSimple
         ASPSimple.tick()
+        ASPSimple.enforce_bars()
     except Exception as e:
         LC.log('draw on face: %s' % e)
     sk = _editing_sketch()
@@ -1947,8 +2007,9 @@ def refresh_smart():
     lab.setStyleSheet('color:#f5a623;font-weight:bold')
     bar.addWidget(lab)
     known = Gui.listCommands()
+    shown = dict(TABS).get(_RIB.get('tab') or '', ()) if not _simple() else ()
     for c in C.CONTEXT.get(kind, ()):
-        if c not in known:
+        if c not in known or c in shown:     # r28: no second button for a tool already on the tab
             continue
         try:
             for a in Gui.Command.get(c).getAction() or []:
