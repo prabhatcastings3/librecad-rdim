@@ -708,7 +708,8 @@ class SlotPocket(Feature):
         ('App::PropertyEnumeration', 'PosFrom', 'X / Y measured from', (POS_FROM, 'Face centre')),
         ('App::PropertyAngle', 'Rotation', 'Turn the slot on the face', 0.0),
         ('App::PropertyLength', 'CornerRadius', 'Inside corner radius of a pocket', 0.0),
-        ('App::PropertyEnumeration', 'StepSide', 'Which edge of the face the step is on', (STEP_SIDES, 'Right')))
+        ('App::PropertyEnumeration', 'StepSide', 'Which edge of the face the step is on', (STEP_SIDES, 'Right')),
+        ('App::PropertyAngle', 'Slant', 'Pocket wall slant (0 = straight walls)', 0.0))
 
     def profile(self, fp, base):
         f = _face(fp, base)
@@ -767,21 +768,47 @@ class SlotPocket(Feature):
         depth = diag(base) * 2 if fp.Through else fp.Depth.Value
         if depth <= 0:
             raise UserError('Depth must be more than 0.')
-        tool = prof.extrude(n * -depth)
+        sl = getattr(fp, 'Slant', None)
+        sl = sl.Value if sl is not None else 0.0
+        if fp.Kind == 'Pocket' and sl > 0 and not fp.Through:
+            tool = self._slanted(prof, n, depth, sl)       # r29: slanted walls
+        else:
+            tool = prof.extrude(n * -depth)
         r = fp.CornerRadius.Value
         if r > 0 and fp.Kind == 'Pocket':
-            es = [e for e in tool.Edges if abs((e.Vertexes[0].Point - e.Vertexes[-1].Point).normalize().dot(n)) > 0.99]
+            es = [e for e in tool.Edges if abs((e.Vertexes[0].Point - e.Vertexes[-1].Point).normalize().dot(n)) > 0.3]
             try:
                 tool = tool.makeFillet(min(r, fp.Width.Value / 2.0 - 0.01), es)
             except Exception:
                 raise UserError('Corner radius %g does not fit this pocket.' % r)
         return base.cut(tool)
 
+    @staticmethod
+    def _slanted(prof, n, depth, slant):
+        """r29: pocket tool with walls slanted by `slant` deg: the floor is smaller than the opening."""
+        if slant >= 80:
+            raise UserError('Slant must be less than 80 degrees.')
+        ta = math.tan(math.radians(slant))
+        t, e = depth * ta, 1.0
+        try:
+            bot = prof.makeOffset2D(-t, 2)
+            top = prof.makeOffset2D(e * ta, 2)
+            if bot.isNull() or not bot.Faces or bot.Faces[0].Area < 1e-6:
+                raise ValueError
+        except Exception:
+            raise UserError('The slanted walls meet before the floor. Use less depth or less slant.')
+        bot.translate(n * -depth)
+        top.translate(n * e)
+        return Part.makeLoft([bot.Faces[0].OuterWire, top.Faces[0].OuterWire], True, True)
+
     def describe(self, fp):
         k = fp.Kind.split(' (')[0]
         d = 'through' if fp.Through else '%g deep' % fp.Depth.Value
         if fp.Kind == 'Step at edge':
             return 'Step %g wide, %s' % (fp.Width.Value, d)
+        sl = getattr(fp, 'Slant', None)
+        if fp.Kind == 'Pocket' and sl is not None and sl.Value > 0:
+            d += ', %g\u00b0 walls' % sl.Value
         return '%s %g x %g, %s' % (k, fp.Length.Value, fp.Width.Value, d)
 
 
@@ -793,7 +820,7 @@ def slot(body, face, kind='Pocket', made=None, **vals):
 
 
 # ================================================================ 3c. Groove by section
-GROOVE_PROFILES = ('V', 'U (round bottom)', 'Square', 'Dovetail')
+GROOVE_PROFILES = ('V', 'U (round bottom)', 'Square', 'Dovetail', 'Round (arc bottom)')
 
 
 class Groove(Feature):
@@ -806,7 +833,9 @@ class Groove(Feature):
         ('App::PropertyLength', 'Depth', 'Depth', 5.0),
         ('App::PropertyAngle', 'Angle', 'Dovetail side angle', 15.0),
         ('App::PropertyBool', 'ExtendEnds', 'Run a straight groove out past both ends', True),
-        ('App::PropertyBool', 'OtherFace', 'Cut into the other face next to the edge', False))
+        ('App::PropertyBool', 'OtherFace', 'Cut into the other face next to the edge', False),
+        ('App::PropertyAngle', 'VAngle', 'V groove included angle (0 = use the width)', 0.0),
+        ('App::PropertyLength', 'Radius', 'Round groove: arc radius', 5.0))
 
     def path(self, fp, base):
         if fp.Path is not None and fp.Path[0] is not None:
@@ -847,7 +876,7 @@ class Groove(Feature):
         n.normalize()
         lat = t.cross(n)
         W, D = fp.Width.Value, fp.Depth.Value
-        if W <= 0 or D <= 0:
+        if D <= 0 or (W <= 0 and fp.Profile not in ('V', 'Round (arc bottom)')):
             raise UserError('Width and depth must be more than 0.')
         e = max(0.5, W * 0.05)
         ext = 0.0
@@ -861,7 +890,21 @@ class Groove(Feature):
         def P(x, y):  # x across, y up (out of the part)
             return p0 + lat * x + n * y
         k = fp.Profile
-        if k == 'V':
+        va = getattr(fp, 'VAngle', None)
+        va = va.Value if va is not None else 0.0
+        if k == 'V' and va > 0:     # r29: V by angle and depth
+            if va >= 180:
+                raise UserError('V angle must be less than 180 degrees.')
+            h = (D + e) * math.tan(math.radians(va / 2.0))
+            prof = Part.makePolygon([P(-h, e), P(h, e), P(0, -D), P(-h, e)])
+        elif k == 'Round (arc bottom)':     # r29: arc of the typed radius, depth up to the radius
+            R = fp.Radius.Value
+            if R <= 0 or D > R + 1e-9:
+                raise UserError('Round groove: radius more than 0, depth at most the radius (%g).' % R)
+            hw = math.sqrt(max(R * R - (R - D) ** 2, 0.0))
+            prof = Part.Wire([Part.LineSegment(P(-hw, e), P(-hw, 0)).toShape(), Part.Arc(P(-hw, 0), P(0, -D), P(hw, 0)).toShape(),
+                              Part.LineSegment(P(hw, 0), P(hw, e)).toShape(), Part.LineSegment(P(hw, e), P(-hw, e)).toShape()])
+        elif k == 'V':
             prof = Part.makePolygon([P(-W / 2 - e * W / (2 * D), e), P(W / 2 + e * W / (2 * D), e), P(0, -D), P(-W / 2 - e * W / (2 * D), e)])
         elif k == 'Square':
             prof = Part.makePolygon([P(-W / 2, e), P(W / 2, e), P(W / 2, -D), P(-W / 2, -D), P(-W / 2, e)])
@@ -876,16 +919,39 @@ class Groove(Feature):
             prof = Part.Wire([Part.LineSegment(P(-r, e), P(-r, -(D - r))).toShape(), arc,
                               Part.LineSegment(P(r, -(D - r)), P(r, e)).toShape(),
                               Part.LineSegment(P(r, e), P(-r, e)).toShape()])
-        try:
-            tool = w.makePipeShell([prof], True, False)
-        except Exception:
-            tool = w.makePipeShell([prof], True, True)
+        tool = None
+        if len(w.Edges) > 1:    # r29: the section stays upright along the whole drawing (lines + arcs + curves)
+            for mode in (2, 1):
+                try:
+                    ps = Part.BRepOffsetAPI.MakePipeShell(w)
+                    ps.setBiNormalMode(n)
+                    ps.setTransitionMode(mode)
+                    ps.add(prof, False, False)
+                    ps.build()
+                    ps.makeSolid()
+                    s = ps.shape()
+                    if s.Solids and s.isValid():
+                        tool = s
+                        break
+                except Exception:
+                    pass
+        if tool is None:
+            try:
+                tool = w.makePipeShell([prof], True, False)
+            except Exception:
+                tool = w.makePipeShell([prof], True, True)
         if not tool.Solids:
             raise UserError('The groove section could not follow this path.')
         return base.cut(tool)
 
     def describe(self, fp):
-        return '%s groove %g wide x %g deep' % (fp.Profile.split(' ')[0], fp.Width.Value, fp.Depth.Value)
+        k = fp.Profile.split(' ')[0]
+        if k == 'Round':
+            return 'Round groove R%g x %g deep' % (fp.Radius.Value, fp.Depth.Value)
+        va = getattr(fp, 'VAngle', None)
+        if k == 'V' and va is not None and va.Value > 0:
+            return 'V groove %g\u00b0 x %g deep' % (va.Value, fp.Depth.Value)
+        return '%s groove %g wide x %g deep' % (k, fp.Width.Value, fp.Depth.Value)
 
 
 def groove(body, edge=None, path=None, made=None, **vals):
@@ -996,10 +1062,12 @@ class RadiusAll(Feature):
     ICON = 'radiusall'
     PROPS = (('App::PropertyLength', 'Radius', 'One radius for every edge', 3.0),
              ('App::PropertyStringList', 'Skip', 'Edges to leave sharp (EdgeN)', []),
-             ('App::PropertyVectorList', 'SkipPoints', 'Where the skipped edges are (to find them again)', []))
+             ('App::PropertyVectorList', 'SkipPoints', 'Where the skipped edges are (to find them again)', []),
+             ('App::PropertyEnumeration', 'Finish', 'Round or 45 deg chamfer', (('Round', 'Chamfer'), 'Round')))
 
     def make(self, fp, base):
         r = fp.Radius.Value
+        cham = getattr(fp, 'Finish', 'Round') == 'Chamfer'
         if r <= 0:
             raise UserError('Radius must be more than 0.')
         skip = set()
@@ -1014,11 +1082,13 @@ class RadiusAll(Feature):
         if not es:
             raise UserError('No edges left to round.')
         try:
-            s = base.makeFillet(r, es)
+            s = base.makeChamfer(r, es) if cham else base.makeFillet(r, es)
             if s.isValid() and s.Solids:
                 return s
         except Exception:
             pass
+        if cham:
+            raise UserError('Chamfer %g does not fit every edge. Pick small edges to skip, or use a smaller size.' % r)
         hi = None
         if SM is not None:
             try:
@@ -1030,13 +1100,53 @@ class RadiusAll(Feature):
 
     def describe(self, fp):
         n = len(fp.Skip or [])
+        if getattr(fp, 'Finish', 'Round') == 'Chamfer':
+            return 'Chamfer all edges %g x 45\u00b0%s' % (fp.Radius.Value, (' (%d skipped)' % n) if n else '')
         return 'Radius all edges R%g%s' % (fp.Radius.Value, (' (%d skipped)' % n) if n else '')
 
 
-def radius_all(body, radius=3.0, skip=(), made=None):
+def radius_all(body, radius=3.0, skip=(), made=None, finish='Round'):
     sh = body.Tip.Shape
     pts = [edge_mid(sh.getElement(x)) for x in skip]
-    return add_feature(body, RadiusAll, 'RadiusAll', made, Radius=radius, Skip=list(skip), SkipPoints=pts)
+    return add_feature(body, RadiusAll, 'RadiusAll', made, Radius=radius, Skip=list(skip), SkipPoints=pts, Finish=finish)
+
+
+# r29: change only the size of a round / chamfer (double-click), ready sizes
+READY_SIZES = (('Chamfer', 0.5), ('Chamfer', 1.0), ('Chamfer', 2.0), ('Round', 1.0), ('Round', 2.0), ('Round', 5.0))
+
+
+def finish_size(o):
+    """('Round' | 'Chamfer', size, property) of a fillet / chamfer / Radius All, else None."""
+    t = getattr(o, 'TypeId', '')
+    if t == 'PartDesign::Chamfer':
+        return 'Chamfer', o.Size.Value, 'Size'
+    if t == 'PartDesign::Fillet':
+        return 'Round', o.Radius.Value, 'Radius'
+    if type(getattr(o, 'Proxy', None)).__name__ == 'RadiusAll':
+        return getattr(o, 'Finish', 'Round'), o.Radius.Value, 'Radius'
+    return None
+
+
+def set_finish_size(o, size):
+    """New size in mm. A size that does not fit is taken back (UserError)."""
+    info = finish_size(o)
+    if info is None:
+        raise UserError('Pick a round or a chamfer.')
+    kind, old, prop = info
+    if size <= 0:
+        raise UserError('Size must be more than 0.')
+    setattr(o, prop, float(size))
+    o.Document.recompute()
+    st = list(getattr(o, 'State', []) or [])
+    if 'Invalid' in st or 'Error' in st or o.Shape.isNull() or not o.Shape.isValid():
+        setattr(o, prop, float(old))
+        o.Document.recompute()
+        raise UserError('%s %g mm does not fit. It stays %g mm.' % (kind, size, old))
+    try:
+        auto_label(o)
+    except Exception:
+        pass
+    return o
 
 
 def casting_draft(body, angle=2.0, pull=None, neutral=None, made=None):
@@ -1818,6 +1928,55 @@ def parse_point(text, last=(0.0, 0.0)):
     raise UserError('Type x,y  or  @dx,dy  or  length<angle  (for example 50<17)')
 
 
+def parse_step(text, last=(0.0, 0.0), direction=(1.0, 0.0)):
+    """r29 typed drawing step: '50' = 50 mm on in the same direction, 'R20<90' = arc radius 20 turning
+    90 deg left (minus = right), else parse_point. Returns ('line', (x, y)) or ('arc', R, A)."""
+    import re
+    t = (text or '').strip().replace(' ', '').lower()
+    m = re.match(r'^r([-+]?\d*\.?\d+)[<,]([-+]?\d*\.?\d+)$', t)
+    if m:
+        R, A = float(m.group(1)), float(m.group(2))
+        if R <= 0 or abs(A) < 1e-6 or abs(A) >= 360:
+            raise UserError('Arc: type R radius<angle, for example R20<90 (minus angle turns right).')
+        return ('arc', R, A)
+    m = re.match(r'^([-+]?\d*\.?\d+)$', t)
+    if m:
+        L, k = float(m.group(1)), math.hypot(direction[0], direction[1]) or 1.0
+        return ('line', (last[0] + L * direction[0] / k, last[1] + L * direction[1] / k))
+    return ('line', parse_point(text, last))
+
+
+def add_arc(sk, p, d, R, A, prev=None):
+    """Arc from p leaving along d, radius R, turning A deg (plus = left), joined to prev (geo, pos).
+    Returns (geo id, end pos, end point, end direction)."""
+    import Sketcher
+    k = math.hypot(d[0], d[1]) or 1.0
+    dx, dy = d[0] / k, d[1] / k
+    s = 1.0 if A > 0 else -1.0
+    cx, cy = p[0] - dy * R * s, p[1] + dx * R * s
+    a0 = math.atan2(p[1] - cy, p[0] - cx)
+    a1 = a0 + math.radians(A)
+    circ = Part.Circle(Vector(cx, cy, 0), Vector(0, 0, 1), R)
+    g, spos, epos = (Part.ArcOfCircle(circ, a0, a1), 1, 2) if A > 0 else (Part.ArcOfCircle(circ, a1, a0), 2, 1)
+    gid = sk.addGeometry(g, False)
+    if prev is not None:
+        sk.addConstraint(Sketcher.Constraint('Coincident', prev[0], prev[1], gid, spos))
+    r = math.radians(A)
+    return gid, epos, (cx + R * math.cos(a1), cy + R * math.sin(a1)), \
+        (dx * math.cos(r) - dy * math.sin(r), dx * math.sin(r) + dy * math.cos(r))
+
+
+def force_mm():
+    """r29: mm everywhere, no unit choice."""
+    App.ParamGet('User parameter:BaseApp/Preferences/Units').SetInt('UserSchema', 0)
+    try:
+        if App.Units.getSchema() != 0:
+            App.Units.setSchema(0)
+    except Exception:
+        pass
+    return App.ParamGet('User parameter:BaseApp/Preferences/Units').GetInt('UserSchema', -1) == 0
+
+
 def add_polyline(sk, pts, close=False):
     """Lines through the points, joined end to end (coincident), optionally closed."""
     import Sketcher
@@ -2023,6 +2182,8 @@ def plain_name(o):
                 return '%s %g wide' % ('Step' if 'Step' in o.Kind else 'Slot', o.Width.Value)
             return 'Pocket %g x %g mm' % (o.Length.Value, o.Width.Value)
         if k == 'RadiusAll':
+            if getattr(o, 'Finish', 'Round') == 'Chamfer':
+                return 'Chamfer all %g mm' % o.Radius.Value
             return 'Round all R%g mm' % o.Radius.Value
         if px is not None and t == 'PartDesign::FeaturePython' and getattr(type(px), 'describe', None) not in (None, Feature.describe):
             return px.describe(o).split(',')[0][:40]

@@ -903,6 +903,13 @@ except Exception as e:
     traceback.print_exc()
     check('ASP simple r27', False, e)
 
+try:
+    import r29_tools
+    r29_tools.run(check)
+except Exception as e:
+    traceback.print_exc()
+    check('ASP tools r29', False, e)
+
 
 def _r26_static():
     """GUI files compile; every ASP tool on the tabs / smart bar / pie has a command and a function."""
@@ -926,7 +933,7 @@ def _r26_static():
     import re
     used = set(re.findall(r"'(ASP_[A-Za-z]+)'", src))
     check('r26 tabs / smart bar / pie use real commands', used <= set(cmds), sorted(used - set(cmds)))
-    check('r28 version', LC.LITE_VERSION == '1.1.4-r28', LC.LITE_VERSION)
+    check('r29 version', LC.LITE_VERSION == '1.1.4-r29', LC.LITE_VERSION)
 
 
 try:
