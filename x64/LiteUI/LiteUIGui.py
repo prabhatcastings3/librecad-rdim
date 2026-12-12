@@ -23,6 +23,16 @@ def _light():
     return App.ParamGet("User parameter:BaseApp/Preferences/Mod/Lite").GetString("Theme", "Graphite") == "FreeCAD"
 
 
+def _find_theme_menu(edit):
+    for x in edit.actions():
+        try:
+            if x.menu() is not None and x.menu().objectName() == "LiteThemeMenu":
+                return x.menu()
+        except RuntimeError:     # a submenu FreeCAD already deleted
+            pass
+    return None
+
+
 def _theme_menu(mw):
     """r28: Edit > Theme > Lite Graphite / FreeCAD Default (menu only, no toolbar button)."""
     from PySide import QtGui
@@ -30,7 +40,7 @@ def _theme_menu(mw):
     for act in mw.menuBar().actions():
         if act.menu() is not None and act.text().replace("&", "") == "Edit":
             edit = act.menu()
-    if edit is None or [x for x in edit.actions() if x.menu() is not None and x.menu().objectName() == "LiteThemeMenu"]:
+    if edit is None or _find_theme_menu(edit) is not None:
         return
     m = QtGui.QMenu("Theme", edit)
     m.setObjectName("LiteThemeMenu")

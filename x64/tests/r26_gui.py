@@ -293,7 +293,7 @@ def r28_gui(doc, mw):
         import LiteUIGui
         pump(1.0)
         ed=[a.menu() for a in mw.menuBar().actions() if a.menu() is not None and a.text().replace('&','')=='Edit']
-        tm=[a.menu() for a in (ed[0].actions() if ed else []) if a.menu() is not None and a.menu().objectName()=='LiteThemeMenu']
+        tm=[x for x in [LiteUIGui._find_theme_menu(ed[0]) if ed else None] if x is not None]
         ok('r28 Edit > Theme menu', bool(tm) and len(tm[0].actions())==2, ([a.text() for a in tm[0].actions()] if tm else None, [a.text() for a in mw.menuBar().actions()], S._T.get('theme_err')))
         LiteUIGui.switch_theme('FreeCAD'); pump(0.6)
         ok('r28 FreeCAD theme: saved + readable strip', S.lprefs().GetString('Theme','')=='FreeCAD' and '#202020' in S._H['label'].styleSheet())
