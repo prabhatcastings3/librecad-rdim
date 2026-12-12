@@ -595,14 +595,14 @@ def rank_commands(query, items, limit=12):
 
 CONTEXT = {
     'face': ('ASP_SketchOnFace', 'ASP_PushPull', 'ASP_Holes', 'ASP_Slot', 'ASP_Shell', 'ASP_CastDraft', 'ASP_EndCut',
-             'ASP_Library', 'Std_Measure'),
+             'ASP_Library', 'ASP_RepeatLast', 'Std_Measure'),
     'edge': ('PartDesign_Fillet', 'PartDesign_Chamfer', 'ASP_Groove', 'ASP_RadiusAll', 'ASP_SnapEdges', 'ASP_EndCut',
              'Std_Measure'),
     'sketch': ('PartDesign_Pad', 'PartDesign_Pocket', 'ASP_Revolve', 'ASP_Sweep', 'ASP_Rib',
                'ASP_CloseSketch', 'ASP_Pipe'),
     'edit sketch': ('ASP_SnapEdges', 'ASP_TypedPoint', 'ASP_CloseSketch', 'Sketcher_CreatePolyline', 'Sketcher_CreateRectangle',
                     'Sketcher_CreateCircle', 'Sketcher_Dimension', 'Sketcher_LeaveSketch'),
-    'body': ('ASP_Combine', 'ASP_MirrorHalf', 'ASP_RadiusAll', 'ASP_Pattern', 'ASP_CheckFix', 'ASP_History'),
+    'body': ('ASP_Combine', 'ASP_MirrorHalf', 'ASP_RadiusAll', 'ASP_ChamferAll', 'ASP_Pattern', 'ASP_CheckFix', 'ASP_History'),
     'none': ('ASP_Block', 'Part_LiteShapeMaker', 'ASP_ImportFix'),   # r28: one entry each (Cylinder is in Block,
     # Ribbed Block in Shape Maker, Guide and Find a Tool are on the help strip)
 }

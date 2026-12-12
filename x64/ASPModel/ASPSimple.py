@@ -8,7 +8,8 @@ import ASPGeo as G
 
 LPREF = 'User parameter:BaseApp/Preferences/Mod/Lite'
 SIMPLE_BAR = 'ASP Simple'
-SIMPLE_CMDS = ('Std_New', 'ASP_DrawOnFace', 'Part_LiteShapeMaker', 'ASP_Holes', 'ASP_RadiusAll', 'Std_Measure',
+SIMPLE_CMDS = ('Std_New', 'ASP_DrawOnFace', 'Part_LiteShapeMaker', 'ASP_Slot', 'ASP_Groove', 'ASP_Holes', 'ASP_RadiusAll',
+               'ASP_ChamferAll', 'Std_Measure',
                'Std_Undo', 'Std_Save', 'Std_Export', 'Std_ViewFront', 'Std_ViewTop', 'Std_ViewRight',
                'Std_ViewIsometric', 'Std_ViewFitAll', 'ASP_HelpStrip', 'ASP_SimpleMode')
 
@@ -20,9 +21,12 @@ STEPS = {
     'ASP_SketchOnFace': ('Click a flat face', 'Press Sketch', 'Draw, then Close'),
     'ASP_Holes': ('Click the face', 'Pick the type (Heli-Coil size fills the core)', 'Type X,Y or a grid, OK'),
     'ASP_PushPull': ('Click a face', 'Type + to add, - to remove', 'OK'),
-    'ASP_Slot': ('Click a face', 'Type width, length, depth', 'OK'),
+    'ASP_Slot': ('Click a face', 'Pocket: type length, width, depth, slant (0 = straight), corner radius', 'OK'),
+    'ASP_Groove': ('Click a face, Draw on Face: a line / arc / curve, Close', 'Pick Square, Round or V, type the sizes', 'OK'),
+    'ASP_ChamferAll': ('Click the part', 'Type the size or press 0.5 / 1 / 2', 'Pick edges to keep sharp, OK'),
+    'ASP_RepeatLast': ('Click a new face', 'Press Repeat Last', 'Same cut, same sizes'),
     'ASP_EndCut': ('Click the end face', 'Type the angle or mm in at the top', 'OK'),
-    'ASP_RadiusAll': ('Click the part', 'Type the radius', 'Pick edges to keep sharp, OK'),
+    'ASP_RadiusAll': ('Click the part', 'Type the radius or press R1 / R2 / R5', 'Pick edges to keep sharp, OK'),
     'Part_LiteShapeMaker': ('Press Shapes', 'Pick a shape (e.g. Ribbed Block)', 'Type the sizes, OK'),
     'Std_Measure': ('Click two things on the part', 'Read the size', 'Esc to finish'),
     'ASP_SimpleMode': ('Press to switch between Simple and all ASP tabs',),
@@ -64,7 +68,7 @@ def _fit_height():
     f = QtGui.QFont(lab.font())
     f.setPointSize(lprefs().GetInt('HelpFont', 11))
     h = 2 * QtGui.QFontMetrics(f).lineSpacing() + 8
-    h = max(h, 30)
+    h = max(h, 32)
     lab.setFixedHeight(h)
     dw.widget().setFixedHeight(h + 4)
     dw.setFixedHeight(h + 4)
@@ -110,6 +114,24 @@ def help_dock():
     smaller = QtGui.QPushButton('A-')
     hide = QtGui.QPushButton('Hide')
     hide.setToolTip('Hide the help strip (bring it back with the Help Strip button)')
+    # r29: big Undo / Redo / Simple Mode / Theme on the strip (FreeCAD menu rebuilds can not remove them)
+    big = bs.replace('font-size:8pt', 'font-size:10pt').replace('padding:1px 5px', 'padding:1px 10px')
+    undo = QtGui.QPushButton('Undo')
+    redo = QtGui.QPushButton('Redo')
+    simple = QtGui.QPushButton('Simple Mode: OFF')
+    simple.setObjectName('ASPSimpleButton')
+    simple.setCheckable(True)
+    simple.setToolTip('Big everyday buttons only, or all ASP Model tabs')
+    theme = QtGui.QPushButton('Theme')
+    theme.setToolTip('Lite Graphite or FreeCAD Default colours')
+    for b in (undo, redo, simple, theme):
+        b.setStyleSheet(big)
+        b.setFixedHeight(26)
+        lay.addWidget(b, 0, QtCore.Qt.AlignVCenter)
+    undo.clicked.connect(lambda: Gui.runCommand('Std_Undo'))
+    redo.clicked.connect(lambda: Gui.runCommand('Std_Redo'))
+    simple.clicked.connect(lambda: toggle_simple())
+    theme.clicked.connect(lambda: Gui.runCommand('ASP_Theme'))
     for b in (guide, pin, bigger, smaller, hide):
         b.setStyleSheet(bs)
         b.setFixedHeight(20)
@@ -120,8 +142,9 @@ def help_dock():
     hide.clicked.connect(lambda: set_help_visible(False))
     dw.setWidget(w)
     mw.addDockWidget(QtCore.Qt.BottomDockWidgetArea, dw)
-    _H.update(dock=dw, label=lab, pin=pin, guide=guide)
+    _H.update(dock=dw, label=lab, pin=pin, guide=guide, simple=simple, theme=theme)
     _fit_height()
+    _simple_button()
     install_hover()
     return dw
 
@@ -157,6 +180,14 @@ def font_step(d):
         _H['dock'].widget().setStyleSheet('background:%s' % ('#eef0f2' if light() else '#262a2e'))
         _fit_height()
     return s
+
+
+def _simple_button():
+    b = _H.get('simple')
+    if b is not None:
+        on = simple_on()
+        b.setChecked(on)
+        b.setText('Simple Mode: ON' if on else 'Simple Mode: OFF')
 
 
 def set_help_visible(on):
@@ -294,6 +325,7 @@ def apply_simple(mw=None):
         ASPGui.show_tab(ASPGui._RIB.get('tab') or 'Shape')
     if _H.get('dock') is not None or lprefs().GetBool('HelpStrip', True):
         set_help_visible(lprefs().GetBool('HelpStrip', True))
+    _simple_button()
 
 
 def enforce_bars(mw=None):
@@ -397,6 +429,15 @@ def _install_tree():
     class F(QtCore.QObject):
         def eventFilter(self, obj, ev):
             if ev.type() == QtCore.QEvent.MouseButtonDblClick:
+                try:    # r29: a round / chamfer asks only for its size
+                    s = Gui.Selection.getSelection()
+                    if len(s) == 1 and G.finish_size(s[0]) is not None:
+                        import ASPGui
+                        o = s[0]
+                        QtCore.QTimer.singleShot(50, lambda: ASPGui.guard('Size', ASPGui.edit_any, o))
+                        return True
+                except Exception as e:
+                    LC.log('size box: %s' % e)
                 QtCore.QTimer.singleShot(50, lambda: show_props(True))
             return False
     f = F(mw)
@@ -507,8 +548,8 @@ def draw_on_face():
                                    'Step 2 of 3: press Close (Done) when the shape is closed',
                                    'Step 3 of 3: Pull Out or Push In, type the depth'), sticky=True, force=True)
     if not ASPGui._first('face'):
-        _H['sticky'] = False
-        raise G.UserError('Click a flat face on the part first, then press Draw on Face.')
+        wait_for_face('Draw on Face', draw_on_face)     # r29: opens as soon as a face is clicked
+        return None
     doc = App.ActiveDocument
     n0 = len(doc.Objects) if doc else 0
     ASPGui.run_sketch_on_face()
@@ -520,8 +561,30 @@ def draw_on_face():
     return sk
 
 
+_W = {'fn': None, 'title': ''}
+
+
+def wait_for_face(title, fn):
+    """r29: no face picked yet: say so, and run fn once a face is clicked."""
+    _W.update(fn=fn, title=title)
+    show_help(title, 'Click a face on the part. (Press another tool to stop.)', sticky=True, force=True)
+
+
+def check_wait():
+    """Selection changed: a tool waiting for a face runs now."""
+    import ASPGui
+    fn = _W.get('fn')
+    if fn is None or not ASPGui._first('face'):
+        return False
+    _W['fn'] = None
+    _H['sticky'] = False
+    ASPGui.guard(_W.get('title') or 'ASP', fn)
+    return True
+
+
 def cancel_pending_draw(sk=None):
     """Another tool was pressed while drawing on a face: keep the sketch, no Pull/Push popup."""
+    _W['fn'] = None
     if _DOF.get('sk') is not None and _DOF.get('dlg') is None:
         _DOF['sk'] = None
         _H['sticky'] = False
@@ -553,9 +616,15 @@ def cut_dialog(sk):
     from PySide import QtGui
     show_help('Draw on Face', 'Step 3 of 3: pick Pull Out (add) or Push In (remove), type the depth, OK. '
               'The part shows the result as you type.', sticky=True, force=True)
-    if not sk.Shape.Wires or not any(w.isClosed() for w in sk.Shape.Wires):
+    if sk.Shape.Edges and not any(w.isClosed() for w in sk.Shape.Wires):
+        # r29: an open line / arc / curve is a groove path: the Groove box opens on it
         _H['sticky'] = False
-        raise G.UserError('The shape is not closed. Open the sketch again (double-click it), join the ends, close it.')
+        show_help('Groove', 'The drawing is open, so it becomes a groove: pick Square, Round or V, type the sizes, OK.', force=True)
+        import ASPGui
+        return ASPGui.run_groove(sk)
+    if not sk.Shape.Wires:
+        _H['sticky'] = False
+        raise G.UserError('Nothing drawn. Open the sketch again (double-click it) and draw a closed shape or a line.')
     d = QtGui.QDialog(LC.mw())
     d.setWindowTitle('Draw on Face - Pull out or Push in')
     lay = QtGui.QFormLayout(d)
@@ -629,6 +698,10 @@ def install_labels():
 def on():
     """Called when ASP Model is shown."""
     install_labels()
+    try:
+        G.force_mm()     # r29: mm only
+    except Exception as e:
+        LC.log('mm: %s' % e)
     try:
         show_props(False)
         _install_tree()

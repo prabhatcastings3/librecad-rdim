@@ -54,7 +54,7 @@ def guard(title, fn, *a):
 
 # ---------------------------------------------------------------- r28: one task panel at a time
 SKETCH_TOOLS = ('ASP_SnapEdges', 'ASP_TypedPoint', 'ASP_CloseSketch', 'Std_Undo', 'Std_Redo')
-NO_CLOSE = ('ASP_HelpStrip', 'ASP_SimpleMode', 'ASP_CommandSearch', 'ASP_ModelGuide', 'ASP_PieSettings', 'Std_Save',
+NO_CLOSE = ('ASP_HelpStrip', 'ASP_SimpleMode', 'ASP_Theme', 'ASP_CommandSearch', 'ASP_ModelGuide', 'ASP_PieSettings', 'Std_Save',
             'Std_SaveAs', 'ASP_DrawingHelper')
 REJECT_WORDS = ('Measur', 'Select feature', 'Select a plane', 'Allow used features')
 
@@ -110,6 +110,11 @@ def finish_task(cmd=''):
         cmd = cmd or ''
         if cmd in NO_CLOSE or cmd.startswith('Std_View'):
             return False
+        try:
+            import ASPSimple
+            ASPSimple._W['fn'] = None      # r29: another tool stops a 'click a face' wait
+        except Exception:
+            pass
         gd = Gui.ActiveDocument
         sk = _editing_sketch()
         if sk is not None and (cmd.startswith('Sketcher_') or cmd in SKETCH_TOOLS):
@@ -212,6 +217,47 @@ class Form(SM._Form):
             SM.show(o)
         self.hidden = []
         self.doc.recompute()
+
+    def accept(self):
+        SM._Form.accept(self)
+        if self.done and 'face' in self.picks and self.made:     # r29: Repeat Last does this cut again
+            v = dict(self.vals())
+            v.pop('face', None)
+            _LAST.update(title=self.d.windowTitle(), build=self.build, vals=v)
+
+
+_LAST = {}
+
+
+def run_repeat():
+    """r29: the last face cut (same sizes) on the face clicked now."""
+    if not _LAST:
+        raise UserError('Make a cut first (Slot / Pocket, Holes, End Cut, Push / Pull), then click a new face and press Repeat Last.')
+    sel = _first('face')
+    if not sel:
+        import ASPSimple
+        ASPSimple.wait_for_face('Repeat Last', run_repeat)
+        return None
+    doc = App.ActiveDocument
+    v = dict(_LAST['vals'])
+    v['face'] = sel
+    made = []
+    doc.openTransaction('Repeat ' + _LAST['title'])
+    try:
+        f, rep = _LAST['build'](v, made)
+    except Exception:
+        doc.abortTransaction()
+        raise
+    doc.commitTransaction()
+    doc.recompute()
+    try:
+        Gui.Selection.clearSelection()
+        import ASPSimple
+        ASPSimple.show_help('Repeat Last', '%s again: %s. Click another face and press Repeat Last.'
+                            % (_LAST['title'], ' | '.join(rep)), force=True)
+    except Exception:
+        pass
+    return f
 
 
 def _face_target(v, key, made, what='face'):
@@ -354,11 +400,29 @@ def easy_sketch_panel():
     big.setToolTip('Every edge of the face becomes yellow help lines: lines you draw snap to them')
     big.clicked.connect(lambda: guard('Snap to Edges', run_snap_edges))
     lay.addWidget(big)
-    lay.addWidget(QtGui.QLabel('Type a point and press Enter:\n  x,y   (from the sketch origin)\n  @dx,dy  (from the last point)\n'
-                               '  50<17  (length 50 at 17 deg)'))
+    lay.addWidget(QtGui.QLabel('Type and press Enter (mm):\n  x,y   (from the sketch origin)\n  @dx,dy  (from the last point)\n'
+                               '  50<17  (length 50 at 17 deg)\n  50  (50 on, same direction)\n'
+                               '  R20<90  (arc radius 20, turn 90 left; -90 right)'))
     ed = QtGui.QLineEdit()
     ed.setPlaceholderText('e.g. 0,0 then 120,0 then @0,40 then 50<17')
     lay.addWidget(ed)
+    arow = QtGui.QHBoxLayout()      # r29: arc by radius and angle, no dragging
+    ar = QtGui.QDoubleSpinBox()
+    ar.setRange(0.01, 100000)
+    ar.setValue(20)
+    ar.setSuffix(' mm')
+    ar.setObjectName('ASPArcRadius')
+    aa = QtGui.QDoubleSpinBox()
+    aa.setRange(-359, 359)
+    aa.setValue(90)
+    aa.setSuffix(' deg')
+    aa.setObjectName('ASPArcAngle')
+    barc = QtGui.QPushButton('Add arc')
+    arow.addWidget(QtGui.QLabel('Arc R'))
+    arow.addWidget(ar)
+    arow.addWidget(aa)
+    arow.addWidget(barc)
+    lay.addLayout(arow)
     st = QtGui.QLabel('Start: type the first point.')
     st.setWordWrap(True)
     lay.addWidget(st)
@@ -379,7 +443,18 @@ def easy_sketch_panel():
     lay.addStretch(1)
     dw.setWidget(w)
     mw.addDockWidget(_right(), dw)
-    state = {'pts': [], 'first': None}
+    state = {'pts': [], 'first': None, 'dir': (1.0, 0.0), 'prev': None}
+
+    def arc(R, A):
+        sk = _editing_sketch()
+        if sk is None or not state['pts']:
+            st.setText('Type the first point, then the arc.')
+            return
+        gid, epos, end, nd = G.add_arc(sk, state['pts'][-1], state['dir'], R, A, state['prev'])
+        state.update(dir=nd, prev=(gid, epos))
+        state['pts'].append(end)
+        sk.Document.recompute()
+        st.setText('Arc R%g, %g deg to %.3f, %.3f. Next point, or Close shape.' % (R, A, end[0], end[1]))
 
     def enter():
         sk = _editing_sketch()
@@ -388,24 +463,38 @@ def easy_sketch_panel():
             return
         last = state['pts'][-1] if state['pts'] else (0.0, 0.0)
         try:
-            p = G.parse_point(ed.text(), last)
+            step = G.parse_step(ed.text(), last, state['dir'])
         except UserError as e:
             st.setText(str(e))
             return
+        ed.clear()
+        if step[0] == 'arc':
+            arc(step[1], step[2])
+            return
+        p = step[1]
         if not state['pts']:
             state['pts'] = [p]
             state['first'] = p
             st.setText('Start at %.3f, %.3f. Type the next point.' % p)
         else:
-            G.add_polyline(sk, [state['pts'][-1], p])
-            _join_last(sk)
+            q = state['pts'][-1]
+            if (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 < 1e-12:
+                return
+            ids = G.add_polyline(sk, [q, p])
+            if state['prev'] is not None and ids:
+                try:
+                    import Sketcher
+                    sk.addConstraint(Sketcher.Constraint('Coincident', state['prev'][0], state['prev'][1], ids[0], 1))
+                except Exception:
+                    pass
+            state['dir'] = (p[0] - q[0], p[1] - q[1])
+            state['prev'] = (ids[-1], 2) if ids else state['prev']
             state['pts'].append(p)
             sk.Document.recompute()
             st.setText('Line to %.3f, %.3f. Next point, or Close shape.' % p)
-        ed.clear()
 
     def new_start():
-        state['pts'] = []
+        state.update(pts=[], dir=(1.0, 0.0), prev=None)
         st.setText('Start: type the first point.')
 
     def close_shape():
@@ -417,11 +506,12 @@ def easy_sketch_panel():
         _join_last(sk)
         G.auto_close(sk, 1e-3)
         sk.Document.recompute()
-        state['pts'] = []
+        state.update(pts=[], dir=(1.0, 0.0), prev=None)
         st.setText('Shape closed. Type a new first point for another shape.')
     ed.returnPressed.connect(enter)
     bnew.clicked.connect(new_start)
     bclose.clicked.connect(close_shape)
+    barc.clicked.connect(lambda: arc(ar.value(), aa.value()))
     _EASY['dock'] = dw
     dw.show()
     return dw
@@ -477,42 +567,49 @@ def run_slot():
               ('PosFrom', 'X / Y from', 'choice', 'Face centre', G.POS_FROM),
               ('Rotation', 'Turn on the face', 'num', 0.0, (-360, 360, 5, ' deg')),
               ('CornerRadius', 'Pocket corner radius', 'num', 0.0, MM),
+              ('Slant', 'Pocket wall slant (0 = straight walls)', 'num', 0.0, (0, 79, 1, ' deg')),
               ('StepSide', 'Step on which edge', 'choice', 'Right', G.STEP_SIDES)]
 
     def build(v, made):
         b, tip, subs = _face_target(v, 'face', made)
         vals = dict((k, v[k]) for k in ('Length', 'Width', 'Depth', 'Through', 'X', 'Y', 'PosFrom', 'Rotation',
-                                         'CornerRadius', 'StepSide'))
+                                         'CornerRadius', 'StepSide', 'Slant'))
         f = G.slot(b, subs[0], v['Kind'], made, **vals)
         return f, [C.describe(f)]
     _form('Slot / Step / Pocket', 'Click the face, type the sizes and where. X runs along the part X '
           '(or Y on end faces), Y goes up / along Y.', fields, build)
 
 
-def run_groove():
+GROOVE_CHOICES = ('Square', 'Round (arc bottom)', 'V', 'U (round bottom)', 'Dovetail')
+
+
+def run_groove(path=None):
     _doc()
-    sel = _first('edge')
-    fields = [('edge', 'Edge on the part, or a line / sketch', 'pick', sel, 'edge'),
-              ('Profile', 'Section', 'choice', 'V', G.GROOVE_PROFILES),
-              ('Width', 'Width at top', 'num', 10.0, MM),
+    sel = [(path, [])] if path is not None else _first('edge')
+    fields = [('edge', 'Drawing on the face, a line or an edge', 'pick', sel, 'edge'),
+              ('Profile', 'Groove shape', 'choice', 'Square', GROOVE_CHOICES),
+              ('Width', 'Width (Square, U, Dovetail)', 'num', 10.0, MM),
               ('Depth', 'Depth', 'num', 5.0, MM),
+              ('Radius', 'Arc radius (Round)', 'num', 5.0, MM),
+              ('VAngle', 'V angle (V)', 'num', 90.0, (1, 179, 5, ' deg')),
               ('Angle', 'Dovetail angle', 'num', 15.0, DEG),
-              ('ExtendEnds', 'Run out past both ends (straight)', 'check', True, None),
+              ('ExtendEnds', 'Run out past both ends (straight)', 'check', path is None, None),
               ('OtherFace', 'Cut into the other face', 'check', False, None)]
 
     def build(v, made):
         if not v['edge']:
             raise UserError('Press Pick and click an edge of the part, or a line / sketch to follow.')
         o, subs = v['edge'][0]
-        vals = dict((k, v[k]) for k in ('Profile', 'Width', 'Depth', 'Angle', 'ExtendEnds', 'OtherFace'))
+        vals = dict((k, v[k]) for k in ('Profile', 'Width', 'Depth', 'Radius', 'VAngle', 'Angle', 'ExtendEnds', 'OtherFace'))
         if SM._is_solid(o) and subs:
             b, tip, s2 = G.target(App.ActiveDocument, o, subs, made)
             f = G.groove(b, edge=s2[0], made=made, **vals)
         else:
-            b = _body_now(App.ActiveDocument, made)
+            b = G.body_of(o) or _body_now(App.ActiveDocument, made)
             f = G.groove(b, path=(o, subs), made=made, **vals)
         return f, [C.describe(f)]
-    _form('Groove', 'Pick the edge (or a sketch line / curve) and the groove section. It follows the line.', fields, build)
+    return _form('Groove', 'Pick the drawing (or a line / edge) and the groove shape. The cut runs along the whole drawing. '
+                 'Square: width + depth. Round: arc radius + depth (up to the radius). V: angle + depth.', fields, build)
 
 
 def run_pushpull():
@@ -629,9 +726,14 @@ def run_library_save():
 
 
 # ================================================================ Finish tab
-def run_radiusall():
+def run_chamferall():
+    return run_radiusall('Chamfer')
+
+
+def run_radiusall(finish='Round'):
     doc = _doc()
-    fields = [('Radius', 'Radius', 'num', 3.0, (0.1, 1000, 0.5, ' mm')),
+    cham = finish == 'Chamfer'
+    fields = [('Radius', 'Chamfer size (45 deg)' if cham else 'Radius', 'num', 1.0 if cham else 3.0, (0.1, 1000, 0.5, ' mm')),
               ('skip', 'Edges to keep sharp (optional)', 'pick', [], 'edges')]
 
     def build(v, made):
@@ -641,10 +743,88 @@ def run_radiusall():
             o, subs = v['skip'][0]
             b2, tip, skip = G.target(doc, o, subs, made)
             b = b2
-        f = G.radius_all(b, v['Radius'], skip, made)
+        f = G.radius_all(b, v['Radius'], skip, made, finish)
         return f, [C.describe(f)]
-    _form('Radius All Edges', 'One radius on every edge of the part. Pick edges to keep sharp (machined faces).',
-          fields, build, ('skip',))
+    f = _form('Chamfer All Edges' if cham else 'Radius All Edges',
+              ('One 45 deg chamfer' if cham else 'One radius') + ' on every edge of the part. Pick edges to keep sharp '
+              '(machined faces). Or press a ready size.', fields, build, ('skip',))
+    ready_buttons(f.d, [s for k, s in G.READY_SIZES if k == finish], cham,
+                  lambda x: (f.w['Radius'].setValue(x), f.accept()))
+    return f
+
+
+def ready_buttons(d, sizes, cham, fn):
+    """r29: one-click ready sizes (0.5 / 1 / 2 x 45 deg, R1 / R2 / R5) above the OK button."""
+    from PySide import QtGui
+    row = QtGui.QHBoxLayout()
+    row.addWidget(QtGui.QLabel('Ready:'))
+    for x in sizes:
+        b = QtGui.QPushButton(('%g x 45\u00b0' % x) if cham else ('R%g' % x))
+        b.setObjectName('ASPReady')
+        b.setMinimumHeight(30)
+        b.clicked.connect(lambda checked=False, x=x: fn(x))
+        row.addWidget(b)
+    lay = d.layout()
+    lay.insertLayout(max(0, lay.count() - 1), row)
+    return row
+
+
+def size_box(o):
+    """r29: double-click a round / chamfer: only its size in mm."""
+    from PySide import QtGui
+    kind, cur, prop = G.finish_size(o)
+    d = QtGui.QDialog(LC.mw())
+    d.setObjectName('ASPSizeBox')
+    d.setWindowTitle('%s size' % kind)
+    d.setModal(False)
+    lay = QtGui.QVBoxLayout(d)
+    row = QtGui.QHBoxLayout()
+    row.addWidget(QtGui.QLabel('Chamfer size (45 deg)' if kind == 'Chamfer' else 'Radius'))
+    sp = QtGui.QDoubleSpinBox()
+    sp.setRange(0.01, 10000)
+    sp.setDecimals(2)
+    sp.setSuffix(' mm')
+    sp.setValue(cur)
+    row.addWidget(sp, 1)
+    lay.addLayout(row)
+    st = QtGui.QLabel(o.Label)
+    st.setWordWrap(True)
+    lay.addWidget(st)
+    bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
+    lay.addWidget(bb)
+
+    def ok(*a):
+        try:
+            G.set_finish_size(o, sp.value())
+        except UserError as e:
+            st.setStyleSheet('color:#c62828;font-weight:bold')
+            st.setText(str(e))
+            return
+        d.close()
+    ready_buttons(d, [s for k, s in G.READY_SIZES if k == kind], kind == 'Chamfer', lambda x: (sp.setValue(x), ok()))
+    bb.accepted.connect(ok)
+    bb.rejected.connect(d.close)
+    d.show()
+    sp.setFocus()
+    sp.selectAll()
+    _KEEP.append(d)
+    return d
+
+
+def run_theme():
+    """r29: Theme from the help strip / ASP Model menu (FreeCAD menu rebuilds can not remove it)."""
+    from PySide import QtGui
+    import LiteUIGui
+    m = QtGui.QMenu(LC.mw())
+    cur = App.ParamGet('User parameter:BaseApp/Preferences/Mod/Lite').GetString('Theme', 'Graphite')
+    for key, text in (('Graphite', 'Lite Graphite'), ('FreeCAD', 'FreeCAD Default')):
+        a = m.addAction(text)
+        a.setCheckable(True)
+        a.setChecked(key == cur)
+        a.triggered.connect(lambda checked=False, key=key: LiteUIGui.switch_theme(key))
+    _KEEP.append(m)
+    m.popup(QtGui.QCursor.pos())
+    return m
 
 
 def run_castdraft():
@@ -1040,6 +1220,10 @@ def run_history():
 
 
 def edit_any(o):
+    if G.finish_size(o) is not None:
+        finish_task('ASP_History')
+        size_box(o)
+        return
     if hasattr(getattr(o, 'Proxy', None), 'PROPS'):
         edit_feature(o)
         return
@@ -1059,6 +1243,8 @@ def edit_any(o):
 def edit_feature(fp):
     """All the feature's sizes in one window, live: change a number, the part follows."""
     from PySide import QtGui, QtCore
+    if G.finish_size(fp) is not None:
+        return size_box(fp)
     px = fp.Proxy
     d = QtGui.QDialog(LC.mw())
     d.setWindowTitle('Edit %s' % fp.Label)
@@ -1760,9 +1946,9 @@ TABS = (
     ('Shape', ('PartDesign_Body', 'ASP_Block', 'Part_LiteShapeMaker', 'ASP_DrawOnFace', 'ASP_SketchOnFace',
                'ASP_ImportFix', 'ASP_Sweep', 'ASP_Loft', 'ASP_Revolve', 'ASP_Combine', 'ASP_Thread', 'ASP_Pipe',
                'ASP_Surface', 'PartDesign_SubtractivePipe', 'Part_LiteBlend')),
-    ('Cut', ('ASP_EndCut', 'ASP_Slot', 'ASP_Groove', 'ASP_PushPull', 'PartDesign_Pad', 'PartDesign_Pocket',
+    ('Cut', ('ASP_EndCut', 'ASP_Slot', 'ASP_Groove', 'ASP_PushPull', 'ASP_RepeatLast', 'PartDesign_Pad', 'PartDesign_Pocket',
              'ASP_Holes', 'ASP_Pattern', 'ASP_Library', 'ASP_LibrarySave', 'PartDesign_Groove', 'Part_LiteTaper')),
-    ('Finish', ('ASP_RadiusAll', 'PartDesign_Fillet', 'PartDesign_Chamfer', 'ASP_CastDraft', 'ASP_Shell',
+    ('Finish', ('ASP_RadiusAll', 'ASP_ChamferAll', 'PartDesign_Fillet', 'PartDesign_Chamfer', 'ASP_CastDraft', 'ASP_Shell',
                 'ASP_MirrorHalf', 'ASP_CheckFix', 'ASP_History', 'ASP_Sizes', 'Std_Measure', 'ASP_Rib',
                 'PartDesign_Mirrored', 'Part_LiteRawCasting', 'Part_LiteShopTools', 'Part_CheckGeometry',
                 'Part_Lite3DSection', 'ASP_PieSettings', 'ASP_HelpStrip')),
@@ -2020,6 +2206,11 @@ class _SelObs(object):
 
     def run(self):
         self.pending = False
+        try:
+            import ASPSimple
+            ASPSimple.check_wait()      # r29: Draw / Repeat Last waiting for a face pick
+        except Exception as e:
+            LC.log('wait for face: %s' % e)
         if _asp_active():
             keep_sketch_here()
             try:
