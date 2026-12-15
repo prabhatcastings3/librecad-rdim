@@ -73,7 +73,7 @@ def main():
         ok('Lite bars hidden in ASP', not [n for n in vis if n.startswith('Lite') or n.startswith('Custom_Lite')], vis)
         ok('ASP tabs shown', 'ASPTabs' in vis, vis)
         lab=[w.text() for w in mw.statusBar().findChildren(QtGui.QLabel) if w.objectName()=='LiteVersion']
-        ok('version label r29', lab and 'r29' in lab[0], lab)
+        ok('version label r30', lab and 'r30' in lab[0], lab)
         sbar=[ (w.metaObject().className(), w.text() if hasattr(w,'text') else '') for w in mw.statusBar().children() if isinstance(w, QtGui.QWidget) and w.isVisible()]
         ok('r28 status bar: no Gesture / units', not [x for x in sbar if 'Gesture' in x[1] or 'Navigation' in x[0] or 'mm' in x[1] or x[0] in ('IndicatorButton','QPushButton')] and lab and 'A.S.P' not in lab[0], sbar)
         ok('r28 two rows: only ASP bars visible', vis and not [n for n in vis if not n.startswith('ASP')], vis)
@@ -84,6 +84,7 @@ def main():
         ok('r28 properties hidden, tree shown', not [w for w in ASPSimple._prop_views(mw) if w.isVisible()], len(ASPSimple._prop_views(mw)))
         ok('r28 NaviCube on', App.ParamGet('User parameter:BaseApp/Preferences/View').GetBool('ShowNaviCube', False))
         ok('r28 fresh start: no Simple bar, no Model Guide dock', 'ASP Simple' not in vis and not [d for d in mw.findChildren(QtGui.QDockWidget) if d.objectName()=='ASPModelGuide' and d.isVisible()], vis)
+        r30_nodoc(mw)
         import ASPGui, ASPGeo as G, ASPCheck as C
         V=App.Vector
         doc=App.newDocument('T'); pump(0.5)
@@ -205,6 +206,7 @@ def main():
         r27_gui(d2, mw)
         r28_gui(d2, mw)
         r29_gui(d2, mw)
+        r30_gui(d2, mw)
         ok('saved file reopens and recomputes', not bad and any(o.Name.startswith('EndCut') for o in d2.Objects), bad)
     except Exception:
         R.append('FAIL exception ' + traceback.format_exc())
@@ -243,6 +245,7 @@ def r27_gui(doc, mw):
         Gui.ActiveDocument.resetEdit(); pump(4.8)
         pads=[o for o in doc.Objects if o.TypeId=='PartDesign::Pad']
         ok('r27 closing the sketch asks Pull/Push and makes Pull out', bool(pads) and pads[-1].Label.startswith('Pull out'), [p.Label for p in pads])
+        ok('r30 Draw on Face result is one Undo step', bool(doc.UndoNames) and doc.UndoNames[0]=='Draw on Face', doc.UndoNames[:2])
     except Exception:
         R.append('FAIL r27 exception ' + traceback.format_exc())
 def r28_gui(doc, mw):
@@ -387,6 +390,123 @@ def r29_gui(doc, mw):
         ok('r29 mm only', App.ParamGet('User parameter:BaseApp/Preferences/Units').GetInt('UserSchema',0)==0)
     except Exception:
         R.append('FAIL r29 exception ' + traceback.format_exc()); _flush()
+def _in_menu(menu, act, depth=0):
+    for a in menu.actions():
+        if a is act: return True
+        try:
+            if a.menu() is not None and depth<3 and _in_menu(a.menu(), act, depth+1): return True
+        except RuntimeError: pass
+    return False
+def _view_has(mw, act):
+    import LiteUIGui
+    for i in range(6):
+        try:
+            m=LiteUIGui.top_menu(mw, 'View'); return m is not None and _in_menu(m, act)
+        except RuntimeError: pump(0.8)
+    return False
+def _on_rows(tb):
+    import LiteCommon as LC
+    return [a for r in [tb]+LC._extra_bars(tb) if r.isVisible() for a in r.actions()]
+def r30_nodoc(mw):
+    # r30: with no part open the view tools are greyed: only their buttons may go, never the shared QAction
+    try:
+        import ASPSimple as S, ASPGui as A
+        acts=dict((c, Gui.Command.get(c).getAction()[0]) for c in ('Std_ViewFitAll','Std_ViewFront','Std_ViewTop','Std_ViewRight','Std_ViewIsometric','Std_Undo','Std_Save','Std_Export'))
+        fa=acts['Std_ViewFitAll']
+        pump(1.6)
+        ok('r30 no part, Simple OFF: Fit All QAction visible and in View menu', App.ActiveDocument is None and fa.isVisible() and _view_has(mw, fa), (fa.isVisible(), fa.isEnabled()))
+        ok('r30 no part: view / undo / save QActions all visible (shortcuts 0-3, V,F alive)', all(a.isVisible() for a in acts.values()), [c for c,a in acts.items() if not a.isVisible()])
+        if not S.simple_on(): S.toggle_simple()
+        pump(1.6)
+        sb=A._bars(mw).get(S.SIMPLE_BAR)
+        on=_on_rows(sb) if sb is not None else []
+        ok('r30 no part, Simple ON: greyed Fit All button off the bar, QAction still visible', sb is not None and sb.isVisible() and fa not in on and fa.isVisible() and _view_has(mw, fa), (len(on), fa.isVisible()))
+        ok('r30 Simple ON: enabled tools still on the bar', Gui.Command.get('Std_New').getAction()[0] in on, len(on))
+        S.toggle_simple(); pump(1.6)
+        ok('r30 no part, Simple OFF again: Fit All visible and in View menu', not S.simple_on() and fa.isVisible() and _view_has(mw, fa))
+        hd=S._H.get('dock')
+        ok('r30 Fit All on the help strip', hd is not None and hd.findChild(QtGui.QPushButton,'ASPFitAll') is not None)
+        ok('r30 Report view can be opened (not switched off)', App.ParamGet('User parameter:BaseApp/Preferences/DockWindows/ReportView').GetBool('Enabled', True)
+           and bool([d for d in mw.findChildren(QtGui.QDockWidget) if d.objectName()=='Report view']))
+    except Exception:
+        R.append('FAIL r30 nodoc exception ' + traceback.format_exc()); _flush()
+def r30_gui(doc, mw):
+    try:
+        import ASPSimple as S, ASPGui as A, ASPGeo as G, LiteCommon as LC
+        V=App.Vector
+        for f in list(A.SM._OPEN):
+            try: f.reject()
+            except Exception: pass
+        if Gui.ActiveDocument.getInEdit() is not None: Gui.ActiveDocument.resetEdit()
+        pump(0.5)
+        fa=Gui.Command.get('Std_ViewFitAll').getAction()[0]
+        # Simple bar on a 1366 px screen: second row, every enabled tool on a row, rows not reshuffled by the timer
+        if not S.simple_on(): S.toggle_simple()
+        mw.showNormal(); mw.resize(1366, 740); pump(2.0)
+        sb=A._bars(mw).get(S.SIMPLE_BAR)
+        rows=[r for r in [sb]+LC._extra_bars(sb) if r.isVisible()]
+        on=_on_rows(sb)
+        want=[a for a in LC.orig_actions(sb) if a.isEnabled()]
+        ok('r30 Simple bar fits 1366 px (wraps, nothing lost)', want and all(a in on for a in want) and all(r.sizeHint().width()<=1366 for r in rows) and (fa in on)==fa.isEnabled(),
+           (len(rows), [r.sizeHint().width() for r in rows], len(on), len(want), [a.objectName() for a in LC.orig_actions(sb) if not a.isEnabled()]))
+        lay=[len(r.actions()) for r in rows]; pump(2.2)
+        rows2=[r for r in [sb]+LC._extra_bars(sb) if r.isVisible()]
+        ok('r30 Simple rows stay put (tidy timer does not fight the wrap)', lay==[len(r.actions()) for r in rows2] and len(rows2)==len(rows), (lay, [len(r.actions()) for r in rows2]))
+        S.toggle_simple(); mw.showMaximized(); pump(1.6)
+        ok('r30 Simple OFF: second row hidden too', not [r for r in [sb]+LC._extra_bars(sb) if r.isVisible()])
+        # 3D Section bar is not hidden by tidy in ASP Model
+        import LineSection3D as LS
+        tb=LS.snap_bar(); tb.show(); pump(1.6)
+        ok('r30 3D Section bar stays in ASP Model', tb.isVisible())
+        tb.hide()
+        # Sizes panel closed: no 3D size labels on the next click
+        b=G.basic_shape(doc,'Block',None,Length=60,Width=40,Height=20); body=G.body_of(b); doc.recompute()
+        A.run_sizes(); sel(doc, body.Tip); pump(1.0)
+        A._SIZES['dock'].close(); pump(0.7)
+        sel(doc, [o for o in doc.Objects if o.TypeId=='PartDesign::Pad' or o.Name.startswith('EndCut')][0]); pump(1.0)
+        ok('r30 Sizes closed: no size labels pop up', not A._LABELS, len(A._LABELS))
+        # forgotten 'click a face' wait does not fire much later
+        import time
+        Gui.Selection.clearSelection(); pump(0.3)
+        hit=[]
+        S.wait_for_face('Test', lambda: hit.append(1)); S._W['t']=time.time()-S.WAIT_S-5
+        sel(doc, body.Tip, face(body.Tip.Shape, V(0,0,1))); pump(0.8)
+        ok('r30 old face wait expired', not hit and S._W.get('fn') is None)
+        S.wait_for_face('Test', lambda: hit.append(1))
+        Gui.Selection.clearSelection(); pump(0.2)
+        sel(doc, body.Tip, face(body.Tip.Shape, V(0,0,1))); pump(0.8)
+        ok('r30 fresh face wait still runs', hit==[1])
+        # Undo: an ASP form result, a size change and Draw on Face are each one Undo step
+        u0=len(doc.UndoNames); n0=len(body.Group)
+        sel(doc, body.Tip, face(body.Tip.Shape, V(0,0,1)))
+        form_ok(A.run_slot, None, 'r30 slot for undo')
+        made=body.Tip
+        ok('r30 ASP form result is one Undo step', len(doc.UndoNames)==u0+1 and len(body.Group)==n0+1, (doc.UndoNames[:3], len(body.Group)-n0))
+        Gui.runCommand('Std_Undo'); pump(0.8); doc.recompute()
+        ok('r30 Undo takes the slot away', len(body.Group)==n0 and made not in body.Group, (len(body.Group)-n0, body.Tip.Label))
+        Gui.runCommand('Std_Redo'); pump(0.8); doc.recompute()
+        ok('r30 Redo brings it back', len(body.Group)==n0+1 and body.Tip.isValid(), body.Tip.Label)
+        Gui.Selection.clearSelection(); Gui.ActiveDocument.ActiveView.setActiveObject('pdbody', body)
+        A.guard('chamfer', A.run_chamferall); pump(0.5); f=A.SM._OPEN[-1]
+        [x for x in f.d.findChildren(QtGui.QPushButton) if x.objectName()=='ASPReady'][0].click(); pump(0.8)
+        ch=[o for o in body.Group if G.finish_size(o) is not None][-1]
+        A.size_box(ch); pump(0.4)
+        dd=[w for w in A._KEEP if isinstance(w, QtGui.QDialog) and w.objectName()=='ASPSizeBox' and w.isVisible()][-1]
+        dd.findChild(QtGui.QDoubleSpinBox).setValue(1.5)
+        [x for x in dd.findChildren(QtGui.QPushButton) if x.text().replace('&','')=='OK'][0].click(); pump(0.6)
+        ok('r30 size box change is one Undo step', abs(ch.Radius.Value-1.5)<1e-9 and doc.UndoNames[:2]==['Chamfer size', 'Chamfer All Edges'], doc.UndoNames[:3])
+        Gui.runCommand('Std_Undo'); pump(0.8); doc.recompute()
+        ok('r30 Undo puts the old chamfer size back', abs(ch.Radius.Value-0.5)<1e-9, ch.Radius.Value)
+        # leaving ASP Model puts every button back
+        Gui.activateWorkbench('PartDesignWorkbench'); pump(2.5)
+        ok('r30 leaving ASP: no QAction left hidden', fa.isVisible() and not S._T['orig'])
+        Gui.activateWorkbench('ASPModelWorkbench'); pump(2.5)
+        # DXF Copy puts Draft copy mode off once the command ends
+        import DxfCmds
+        p=App.ParamGet('User parameter:BaseApp/Preferences/Mod/Draft'); p.SetBool('CopyMode', True)
+        ok('r30 DXF Copy: copy mode off after it ends', getattr(App,'activeDraftCommand',None) is not None or (DxfCmds._copy_off() and not p.GetBool('CopyMode', True)))
+    except Exception:
+        R.append('FAIL r30 exception ' + traceback.format_exc()); _flush()
 def ASPGui_tabs():
     import ASPGui
     t=ASPGui._RIB.get('tabs'); return t.count() if t is not None else -1

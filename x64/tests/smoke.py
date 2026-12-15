@@ -933,7 +933,7 @@ def _r26_static():
     import re
     used = set(re.findall(r"'(ASP_[A-Za-z]+)'", src))
     check('r26 tabs / smart bar / pie use real commands', used <= set(cmds), sorted(used - set(cmds)))
-    check('r29 version', LC.LITE_VERSION == '1.1.4-r29', LC.LITE_VERSION)
+    check('r30 version', LC.LITE_VERSION == '1.1.4-r30', LC.LITE_VERSION)
 
 
 try:
@@ -941,5 +941,50 @@ try:
 except Exception as e:
     traceback.print_exc()
     check('r26 static', False, e)
+
+
+def _r30():
+    import tempfile
+    import LineSection3D as LS
+    d = App.newDocument('R30')
+    d.UndoMode = 1
+    box = d.addObject('Part::Box', 'B30')
+    d.recompute()
+
+    def boom():
+        box.Length = 99
+        raise RuntimeError('boom')
+    try:
+        LS._tx(d, 'Test', boom)
+    except RuntimeError:
+        pass
+    check('r30 failed step: transaction closed and undone', not d.HasPendingTransaction and abs(box.Length.Value - 10) < 1e-9,
+          (d.HasPendingTransaction, box.Length.Value))
+    LS._tx(d, 'Move', setattr, box, 'Length', 20)
+    check('r30 good step: one undo step', not d.HasPendingTransaction and 'Move' in d.UndoNames, d.UndoNames)
+    sys.path.insert(0, os.path.join(SRC, '..', 'ASPModel'))
+    import ASPCheck as C
+    C.set_size(box, 'Length', 30)
+    check('r30 Sizes change: one undo step', abs(box.Length.Value - 30) < 1e-9 and d.UndoNames[0].startswith('Size'), d.UndoNames)
+    App.closeDocument(d.Name)
+    sys.path.insert(0, os.path.join(SRC, '..', 'LiteUI'))
+    import LiteInit
+    f = App.ParamGet('User parameter:BaseApp/Preferences/Mod/TechDraw/Files')
+    old = f.GetString('TemplateFile', '')
+    mine = tempfile.mktemp(suffix='.svg')
+    open(mine, 'w').write('<svg/>')
+    f.SetString('TemplateFile', mine)
+    kept = not LiteInit.templates('/x/Templates') and f.GetString('TemplateFile', '') == mine
+    os.remove(mine)
+    reset = LiteInit.templates('/x/Templates') and f.GetString('TemplateFile', '').endswith('A3_Landscape_PrabhatCastings.svg')
+    f.SetString('TemplateFile', old)
+    check('r30 TechDraw template the user picked is kept; a missing one resets', kept and reset, (kept, reset))
+
+
+try:
+    _r30()
+except Exception as e:
+    traceback.print_exc()
+    check('r30 headless', False, e)
 
 open(os.environ.get('LITE_RESULT', 'smoke-result.txt'), 'w').write('FAIL\n' + '\n'.join(map(str, FAILS)) if FAILS else 'PASS\n')
