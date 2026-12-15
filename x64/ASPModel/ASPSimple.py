@@ -118,18 +118,22 @@ def help_dock():
     big = bs.replace('font-size:8pt', 'font-size:10pt').replace('padding:1px 5px', 'padding:1px 10px')
     undo = QtGui.QPushButton('Undo')
     redo = QtGui.QPushButton('Redo')
+    fit = QtGui.QPushButton('Fit All')      # r30: like Undo / Redo
+    fit.setObjectName('ASPFitAll')
+    fit.setToolTip('Show the whole part (V, F)')
     simple = QtGui.QPushButton('Simple Mode: OFF')
     simple.setObjectName('ASPSimpleButton')
     simple.setCheckable(True)
     simple.setToolTip('Big everyday buttons only, or all ASP Model tabs')
     theme = QtGui.QPushButton('Theme')
     theme.setToolTip('Lite Graphite or FreeCAD Default colours')
-    for b in (undo, redo, simple, theme):
+    for b in (undo, redo, fit, simple, theme):
         b.setStyleSheet(big)
         b.setFixedHeight(26)
         lay.addWidget(b, 0, QtCore.Qt.AlignVCenter)
     undo.clicked.connect(lambda: Gui.runCommand('Std_Undo'))
     redo.clicked.connect(lambda: Gui.runCommand('Std_Redo'))
+    fit.clicked.connect(lambda: Gui.runCommand('Std_ViewFitAll') if Gui.ActiveDocument is not None else None)
     simple.clicked.connect(lambda: toggle_simple())
     theme.clicked.connect(lambda: Gui.runCommand('ASP_Theme'))
     for b in (guide, pin, bigger, smaller, hide):
@@ -317,6 +321,7 @@ def apply_simple(mw=None):
                     mw.insertToolBarBreak(sb)
             except Exception:
                 pass
+            LC.wrap_toolbar(sb, mw.width() - 16)      # r30: narrow screen (1366 px): a second row, no cut-off buttons
     else:
         if sb is not None:
             sb.hide()
@@ -359,7 +364,8 @@ def enforce_bars(mw=None):
 
 
 # ================================================================ r28: clean window (2 rows, tree only, start screen)
-_T = {'hid_tb': set(), 'hid_act': set(), 'start': None, 'tree': None}
+_T = {'hid_tb': set(), 'orig': {}, 'start': None, 'tree': None}
+KEEP_TB = ('LiteSectionBar',)      # r30: 3D Section's own bar (snaps, Finish, pieces) stays while it is used
 STATUS_KEEP = ('LiteVersion', 'LiteUpdate')
 
 
@@ -370,23 +376,34 @@ def tidy(mw):
     import ASPGui
     for tb in mw.findChildren(QtGui.QToolBar):
         n = tb.objectName() or ''
-        if tb.isVisible() and (not n.startswith('ASP') or tb.property('liteMoreOf')):
+        base = str(tb.property('liteMoreOf') or '')
+        if n in KEEP_TB or base in KEEP_TB or (base == SIMPLE_BAR and simple_on()):
+            continue                        # r30: 3D Section bar, Simple bar's second row
+        if tb.isVisible() and (not n.startswith('ASP') or base):
             tb.hide()                       # File, View/Navigation, Workbench selector, old wrap rows
             _T['hid_tb'].add(n)
-    # hide greyed tools instead of showing them grey (all back while a panel is open, so a press can finish it)
+    # hide greyed tools instead of showing them grey (all back while a panel is open, so a press can finish it).
+    # r30: only the toolbar's button goes; the shared QAction stays visible, so View > Standard views and
+    # the shortcuts (V,F; 0-3) keep working with no part open and with Simple Mode off.
     panel = bool(Gui.Control.activeDialog())
     bars = ASPGui._bars(mw)
+
+    def keep(a):
+        return isinstance(a, QtGui.QWidgetAction) or a.isSeparator() or panel or a.isEnabled()
     for name in [ASPGui.tab_bar_name(t) for t, c in ASPGui.TABS] + [SIMPLE_BAR, 'ASPSmart']:
         tb = bars.get(name)
         if tb is None or not tb.isVisible():
             continue
-        for a in tb.actions():
-            if isinstance(a, QtGui.QWidgetAction) or a.isSeparator():
-                continue
-            want = panel or a.isEnabled()
-            if a.isVisible() != want:
-                a.setVisible(want)
-                (_T['hid_act'].discard if want else _T['hid_act'].add)(a)
+        try:
+            if name == SIMPLE_BAR:      # wrapped bar: LiteCommon lays out its rows without the greyed ones
+                skip = [a for a in LC.orig_actions(tb) if not keep(a)]
+                if skip != LC._SKIP.get(name, []):
+                    LC._SKIP[name] = skip
+                    LC.wrap_toolbar(tb, mw.width() - 16)
+            else:
+                bar_buttons(tb, keep)
+        except RuntimeError:            # a bar / action FreeCAD is rebuilding: next tick
+            _T['orig'].pop(name, None)
     sb = mw.statusBar()
     for w in sb.children():
         if isinstance(w, (QtGui.QAbstractButton, QtGui.QLabel, QtGui.QComboBox)) and w.isVisible() \
@@ -407,6 +424,28 @@ def tidy(mw):
         view_menu_entry(mw)
     except Exception as e:
         _T['view_err'] = str(e)
+
+
+def bar_buttons(tb, keep):
+    """r30: the bar shows only the actions keep(a) says, in their own order. Takes the button off this
+    toolbar (removeAction), never hides the shared QAction (menus and shortcuts use the same one)."""
+    key = tb.objectName()
+    cur = tb.actions()
+    orig = _T['orig'].get(key)
+    if orig is None or [a for a in cur if a not in orig]:
+        orig = _T['orig'][key] = list(cur)      # first look, or FreeCAD rebuilt the bar
+    want = [a for a in orig if keep(a)]
+    if want == cur:
+        return False
+    for a in cur:
+        if a not in want:
+            tb.removeAction(a)
+    for i, a in enumerate(want):
+        if a not in tb.actions():
+            now = tb.actions()
+            nxt = [b for b in want[i + 1:] if b in now]
+            tb.insertAction(nxt[0], a) if nxt else tb.addAction(a)
+    return True
 
 
 def view_menu_entry(mw):
@@ -548,12 +587,14 @@ def untidy(mw=None):
             if bars.get(n) is not None:
                 bars[n].show()
     _T['hid_tb'] = set()
-    for a in list(_T['hid_act']):
+    for n in list(_T['orig']):        # r30: every button back on its bar (the QActions were never hidden)
         try:
-            a.setVisible(True)
+            if bars.get(n) is not None:
+                bar_buttons(bars[n], lambda a: True)
         except Exception:
             pass
-    _T['hid_act'] = set()
+    _T['orig'] = {}
+    LC._SKIP.pop(SIMPLE_BAR, None)
     show_props(True)
     if _T.get('start') is not None:
         _T['start'].hide()
@@ -720,9 +761,31 @@ def install_labels():
         App.addDocumentObserver(_H['obs'])
 
 
+def reshow_actions():
+    """r30 (once): r29 hid greyed tools' shared QActions; show them again in case one was left hidden."""
+    import ASPGui
+    n = 0
+    names = set(SIMPLE_CMDS) | set(c for t, cc in ASPGui.TABS for c in cc) | {'Std_Redo'}
+    known = Gui.listCommands()
+    for c in names:
+        if c not in known:
+            continue
+        try:
+            for a in Gui.Command.get(c).getAction() or []:
+                if not a.isVisible():
+                    a.setVisible(True)
+                    n += 1
+        except Exception:
+            pass
+    return n
+
+
 def on():
     """Called when ASP Model is shown."""
     install_labels()
+    if not _T.get('reshown'):
+        _T['reshown'] = True
+        reshow_actions()
     try:
         G.force_mm()     # r29: mm only
     except Exception as e:

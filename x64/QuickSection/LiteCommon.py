@@ -8,7 +8,7 @@ import time
 import traceback
 import FreeCAD as App
 
-LITE_VERSION = "1.1.4-r29"
+LITE_VERSION = "1.1.4-r30"
 
 
 def num(q, default=0.0):
@@ -310,6 +310,7 @@ def _size_menu(tb):
 
 
 _ORIG = {}
+_SKIP = {}      # r30: bar name -> actions left off its rows (ASP Simple: greyed tools)
 
 
 def _groups(acts):
@@ -387,10 +388,7 @@ def _width(tb):
 def wrap_toolbar(tb, avail):
     """Keep every button visible: the bar fills its row group by group (related buttons stay
     together); the rest goes to extra rows right under it. Returns the number of extra rows."""
-    key = tb.objectName() or tb.windowTitle()
-    if key not in _ORIG:
-        _ORIG[key] = list(tb.actions())
-    orig = _ORIG[key]
+    orig = [a for a in orig_actions(tb) if a not in _SKIP.get(tb.objectName() or tb.windowTitle(), ())]
     extras = _extra_bars(tb)
     for b in extras:
         for a in list(b.actions()):
@@ -448,6 +446,35 @@ def wrap_toolbar(tb, avail):
     return len(used)
 
 
+def _alive(a):
+    try:
+        a.isSeparator()
+        return True
+    except RuntimeError:
+        return False
+
+
+def orig_actions(tb):
+    """All of a wrapped bar's actions in order. r30: actions FreeCAD deleted are dropped, and a bar
+    FreeCAD filled again (workbench switch) is taken as it is now."""
+    key = tb.objectName() or tb.windowTitle()
+    old = _ORIG.get(key)
+    cur = list(tb.actions())
+    if old is None:
+        orig = cur
+    else:       # FreeCAD made some again (Undo's dropdown): the new one takes the old one's place
+        new = [a for a in cur if a not in old]
+        orig = []
+        for a in old:
+            if _alive(a):
+                orig.append(a)
+            elif new:
+                orig.append(new.pop(0))
+        orig += new
+    _ORIG[key] = orig
+    return orig
+
+
 def _next_row(tb, rows):
     b = _more_bar(tb, len(rows))
     b.setToolButtonStyle(tb.toolButtonStyle())
@@ -488,7 +515,7 @@ def fit_toolbar(tb, avail=None):
                             b.removeAction(x)
                     for x in list(tb.actions()):
                         tb.removeAction(x)
-                    tb.addActions(_ORIG[key])
+                    tb.addActions([x for x in _ORIG[key] if _alive(x)])
                 w = _width(tb)
                 if w <= avail:
                     lvl = i
@@ -513,6 +540,8 @@ def fit_all_toolbars(win=None):
             if tb.objectName() in FIT_BARS or tb.windowTitle() in ('Lite', 'Lite Drawing', 'Lite 3D Section'):
                 # r28: ASP bars are not wrapped any more (short bars + a More dropdown)
                 fit_toolbar(tb, win.width() - 16)
+            elif tb.objectName() == 'ASP Simple' and tb.isVisible():
+                wrap_toolbar(tb, win.width() - 16)    # r30: keeps its big buttons, second row on a narrow screen
     except Exception as e:
         log('fit_all_toolbars: %s' % e)
 
