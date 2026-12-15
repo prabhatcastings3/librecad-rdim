@@ -50,6 +50,19 @@ def log(msg):
         pass
 
 
+def undo_step(doc, name, fn, *a):
+    """r30: fn(*a) as one Undo step. An error aborts the step (nothing half-done, nothing left open
+    to swallow the next edits) and is raised again."""
+    doc.openTransaction(name)
+    try:
+        r = fn(*a)
+    except Exception:
+        doc.abortTransaction()
+        raise
+    doc.commitTransaction()
+    return r
+
+
 def mw():
     try:
         import FreeCADGui as Gui

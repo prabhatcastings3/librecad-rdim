@@ -885,22 +885,19 @@ def _do_edit(g):
     Drawer(g.LiteBase, pts=list(g.LitePts), d=App.Vector(g.LiteDir), replace=g)
 
 
+_tx = LC.undo_step      # r30: an error no longer leaves the Undo step open
+
+
 def _do_spread(g):
-    g.Document.openTransaction('Spread pieces')
-    spread(g)
-    g.Document.commitTransaction()
+    _tx(g.Document, 'Spread pieces', spread, g)
 
 
 def _do_undo(g):
-    g.Document.openTransaction('Undo Section')
-    undo(g)
-    g.Document.commitTransaction()
+    _tx(g.Document, 'Undo Section', undo, g)
 
 
 def _do_keep(g):
-    g.Document.openTransaction('Keep Pieces')
-    keep(g)
-    g.Document.commitTransaction()
+    _tx(g.Document, 'Keep Pieces', keep, g)
     LC.info('Keep Pieces', 'Pieces kept as fixed parts in the tree (group "Kept pieces").\nYour original part is hidden, not changed.')
 
 
@@ -1115,9 +1112,7 @@ def _do_rotate(g):
             if abs(deg) < 1e-12:
                 return
             grp, objs = _who_targets(g, who)
-            grp.Document.openTransaction('Rotate pieces')
-            rotate_pieces(grp, objs, cur_axis(), deg, about())
-            grp.Document.commitTransaction()
+            _tx(grp.Document, 'Rotate pieces', rotate_pieces, grp, objs, cur_axis(), deg, about())
             if live.isChecked():
                 set_angle(0.0)
         except Exception as e:
@@ -1141,9 +1136,8 @@ def _do_rotate(g):
         try:
             restore()
             grp, objs = _who_targets(g, who)
-            grp.Document.openTransaction('Cut face to me')
-            face_to_me(grp, objs, _view_axes()[0], about() if ab.currentIndex() != 2 else 'piece')
-            grp.Document.commitTransaction()
+            _tx(grp.Document, 'Cut face to me', face_to_me, grp, objs, _view_axes()[0],
+                about() if ab.currentIndex() != 2 else 'piece')
             set_angle(0.0)
         except Exception as e:
             LC.info('Rotate Pieces', str(e))
@@ -1152,9 +1146,7 @@ def _do_rotate(g):
         try:
             restore()
             grp, objs = _who_targets(g, who)
-            grp.Document.openTransaction('Reset pieces')
-            reset_pieces(grp, objs)
-            grp.Document.commitTransaction()
+            _tx(grp.Document, 'Reset pieces', reset_pieces, grp, objs)
             set_angle(0.0)
         except Exception as e:
             LC.info('Rotate Pieces', str(e))
@@ -1208,9 +1200,7 @@ def _do_face_me(g):
     grp = _current_section() or g
     ps = pieces(grp)
     sel = [o for o in Gui.Selection.getSelection() if o in ps] or ps
-    grp.Document.openTransaction('Cut face to me')
-    done = face_to_me(grp, sel, _view_axes()[0])
-    grp.Document.commitTransaction()
+    done = _tx(grp.Document, 'Cut face to me', face_to_me, grp, sel, _view_axes()[0])
     if len(done) > 1:
         spread_side(grp, done, _view_axes()[2])
     try:
@@ -1280,9 +1270,7 @@ def _do_move_exact(g):
             grp, objs = _who_targets(g, who)
             d, up, right = _view_axes()
             v = move_vector(dr.currentText(), sign * dist.value(), d, up, right, st['v'])
-            grp.Document.openTransaction('Move pieces')
-            move_pieces(grp, objs, v)
-            grp.Document.commitTransaction()
+            _tx(grp.Document, 'Move pieces', move_pieces, grp, objs, v)
         except Exception as e:
             LC.info('Move Exact', str(e))
 
@@ -1306,9 +1294,7 @@ def _do_move_exact(g):
 
 def _do_face(g):
     import SectionFace as SF
-    g.Document.openTransaction('Section face')
-    f, vis = SF.toggle(g)
-    g.Document.commitTransaction()
+    f, vis = _tx(g.Document, 'Section face', SF.toggle, g)
     LC.log('section face %s' % ('on' if vis else 'off'))
     try:
         _mw().statusBar().showMessage('Section face %s (press Section Face again to %s it)'
@@ -1351,20 +1337,18 @@ def _do_hatch(g):
     lay.addRow(bb)
     if not dlg.exec_():
         return
-    g.Document.openTransaction('Hatch')
-    if SF.face_of(g) is None and SF.face_of(g, True) is None:
-        SF.make_face(g, mat.currentText(), sp.value(), an.value())
-        SF.toggle(g, True)
-    else:
-        SF.set_hatch(g, mat.currentText(), sp.value(), an.value())
-    g.Document.commitTransaction()
+    def hatch():
+        if SF.face_of(g) is None and SF.face_of(g, True) is None:
+            SF.make_face(g, mat.currentText(), sp.value(), an.value())
+            SF.toggle(g, True)
+        else:
+            SF.set_hatch(g, mat.currentText(), sp.value(), an.value())
+    _tx(g.Document, 'Hatch', hatch)
 
 
 def _do_drawing(g):
     import SectionFace as SF
-    g.Document.openTransaction('Face to Drawing')
-    v, lab, page = SF.to_drawing(g)
-    g.Document.commitTransaction()
+    v, lab, page = _tx(g.Document, 'Face to Drawing', SF.to_drawing, g)
     try:
         page.ViewObject.show()
     except Exception:

@@ -1141,7 +1141,7 @@ class _Form(object):
         self.doc.recompute()
 
     def preview(self):
-        if self.picking is not None:
+        if self.picking is not None or self.done:     # r30: a late timer never rebuilds an accepted result
             return
         if getattr(self, '_busy', False):
             # a recompute let the timer fire again: try once this one is done
@@ -1176,8 +1176,18 @@ class _Form(object):
             return
         if self.picking is not None:
             self.pbtn[self.picking].setChecked(False)
-        self.preview()
+        # r30: the preview was made outside Undo; take it out and make the result again as one Undo step
+        self.timer.stop()
+        self.clear()
+        self.doc.openTransaction(self.d.windowTitle())
+        try:
+            self.preview()
+        except Exception:
+            self.doc.abortTransaction()
+            raise
         if not self.ok.isEnabled():
+            self.doc.abortTransaction()
+            self.made = []
             return
         self.done = True
         self.poll.stop()
@@ -1186,6 +1196,7 @@ class _Form(object):
                 self.made.remove(a)
         drop_arrows(self.doc)
         self.doc.recompute()
+        self.doc.commitTransaction()
         try:
             Gui.Selection.clearSelection()
         except Exception:

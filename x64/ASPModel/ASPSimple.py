@@ -732,6 +732,9 @@ def cut_dialog(sk):
     _H['sticky'] = False
     f = state['f']
     if r and f is not None:
+        m = G.CUT_MODES[mode.currentIndex()]      # r30: the preview was made outside Undo -
+        G.remove_feature(f)                         # make the result again as one Undo step
+        f = LC.undo_step(sk.Document, 'Draw on Face', lambda: (G.sketch_cut(sk, m, dep.value(), None), sk.Document.recompute())[0])
         App.ParamGet(LPREF).SetFloat('DrawDepth', dep.value())
         show_help('Done', '%s made. Click another face and press Draw on Face for the next one.' % f.Label, force=True)
         return f

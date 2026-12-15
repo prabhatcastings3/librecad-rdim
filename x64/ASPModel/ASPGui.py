@@ -795,7 +795,7 @@ def size_box(o):
 
     def ok(*a):
         try:
-            G.set_finish_size(o, sp.value())
+            LC.undo_step(o.Document, '%s size' % kind, G.set_finish_size, o, sp.value())    # r30: Undo works
         except UserError as e:
             st.setStyleSheet('color:#c62828;font-weight:bold')
             st.setText(str(e))
@@ -1258,8 +1258,8 @@ def edit_feature(fp):
 
     def apply(name, val):
         try:
-            G.set_prop(fp, name, val)
-            fp.Document.recompute()
+            LC.undo_step(fp.Document, 'Edit ' + fp.Label,
+                         lambda: (G.set_prop(fp, name, val), fp.Document.recompute()))     # r30: Undo works
             if C.is_failed(fp):
                 msg = ''
                 try:

@@ -158,7 +158,12 @@ def key_sizes(o):
 
 
 def set_size(o, prop, value):
-    """Change one size and recompute. Returns True when the feature is still fine."""
+    """Change one size and recompute. Returns True when the feature is still fine. r30: one Undo step."""
+    import LiteCommon as LC
+    return LC.undo_step(o.Document, 'Size %s' % o.Label, _set_size, o, prop, value)
+
+
+def _set_size(o, prop, value):
     if prop.startswith('Constraint') and o.TypeId == 'Sketcher::SketchObject':
         i = int(prop[10:])
         c = o.Constraints[i]
