@@ -304,8 +304,16 @@ def _style_toolbars(mw):
         except Exception:
             pass
 
+_docks_hidden = [False]
+
+
 def _hide_docks(mw):
+    """Python console / Report view / Selection view start hidden. r30: once per start only - a Report view
+    the user opened is not closed again on every workbench switch."""
     from PySide import QtGui
+    if _docks_hidden[0]:
+        return
+    _docks_hidden[0] = True
     for dw in mw.findChildren(QtGui.QDockWidget):
         try:
             if dw.objectName() in LITE_HIDE_DOCK or dw.windowTitle() in LITE_HIDE_DOCK:

@@ -244,6 +244,17 @@ def _save(as_new=False):
 def _copy():
     App.ParamGet('User parameter:BaseApp/Preferences/Mod/Draft').SetBool('CopyMode', True)
     Gui.runCommand('Draft_Move')
+    _copy_off()
+
+
+def _copy_off():
+    """r30: Copy = Move with copy on. Copy goes off again when it ends, so the next Move moves."""
+    if getattr(App, 'activeDraftCommand', None) is not None:
+        from PySide import QtCore
+        QtCore.QTimer.singleShot(500, _copy_off)
+        return False
+    App.ParamGet('User parameter:BaseApp/Preferences/Mod/Draft').SetBool('CopyMode', False)
+    return True
 
 
 # ---------------------------------------------------------------- sketch / check

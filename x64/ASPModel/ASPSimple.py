@@ -627,19 +627,26 @@ def draw_on_face():
     return sk
 
 
-_W = {'fn': None, 'title': ''}
+_W = {'fn': None, 'title': '', 't': 0.0}
+WAIT_S = 120      # r30: a 'click a face' wait ends by itself after 2 minutes
 
 
 def wait_for_face(title, fn):
     """r29: no face picked yet: say so, and run fn once a face is clicked."""
-    _W.update(fn=fn, title=title)
+    import time
+    _W.update(fn=fn, title=title, t=time.time())
     show_help(title, 'Click a face on the part. (Press another tool to stop.)', sticky=True, force=True)
 
 
 def check_wait():
     """Selection changed: a tool waiting for a face runs now."""
     import ASPGui
+    import time
     fn = _W.get('fn')
+    if fn is not None and time.time() - _W.get('t', 0.0) > WAIT_S:
+        _W['fn'] = None             # r30: forgotten wait - a face clicked much later does not open a tool
+        _H['sticky'] = False
+        return False
     if fn is None or not ASPGui._first('face'):
         return False
     _W['fn'] = None

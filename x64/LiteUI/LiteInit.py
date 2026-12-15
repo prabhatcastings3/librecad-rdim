@@ -137,8 +137,10 @@ def run():
         _tbv.SetBool(_n, False)
     _tbv.SetBool("Lite", True)
     _tbv.SetBool("Quick Section", False)
-    for _d in ("PythonConsole", "ReportView", "SelectionView"):
+    for _d in ("PythonConsole", "SelectionView"):
         App.ParamGet("User parameter:BaseApp/Preferences/DockWindows/" + _d).SetBool("Enabled", False)
+    # r30: the Report view is never switched off (errors show there; View > Panels > Report view)
+    App.ParamGet("User parameter:BaseApp/Preferences/DockWindows/ReportView").SetBool("Enabled", True)
 
     # Lite toolbar: only the everyday tools
     _tbs = App.ParamGet("User parameter:BaseApp/Workbench/Global/Toolbar")
@@ -189,7 +191,15 @@ def run():
                 _t.SetString(_c, _m)
 
     # Company templates: A3 landscape default, A3 portrait process drawing
-    _tdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Templates")
-    _f = App.ParamGet("User parameter:BaseApp/Preferences/Mod/TechDraw/Files")
-    _f.SetString("TemplateDir", _tdir)
-    _f.SetString("TemplateFile", os.path.join(_tdir, "A3_Landscape_PrabhatCastings.svg"))
+    templates(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Templates"))
+
+
+def templates(tdir):
+    """Company A3 template as the default - r30: only when no template file is set (a template the user
+    picked in Preferences stays after a restart)."""
+    f = App.ParamGet("User parameter:BaseApp/Preferences/Mod/TechDraw/Files")
+    if os.path.isfile(f.GetString("TemplateFile", "")):
+        return False
+    f.SetString("TemplateDir", tdir)
+    f.SetString("TemplateFile", os.path.join(tdir, "A3_Landscape_PrabhatCastings.svg"))
+    return True

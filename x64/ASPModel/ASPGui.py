@@ -1175,6 +1175,8 @@ def run_history():
     state = {'sig': None, 'objs': []}
 
     def refresh(force=False):
+        if not force and not dw.isVisible():     # r30: closed panel - no work every 1.5 s
+            return
         doc = App.ActiveDocument
         if doc is None:
             lst.clear()
@@ -1401,6 +1403,11 @@ def run_sizes():
         return None
 
     def rebuild():
+        if not dw.isVisible():          # r30: panel closed - no sizes popping up beside the part
+            if state['obj'] is not None:
+                state['obj'] = None
+                _clear_labels()
+            return
         o = target_obj()
         if o is state['obj']:
             return
