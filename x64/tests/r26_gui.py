@@ -73,10 +73,12 @@ def main():
         ok('Lite bars hidden in ASP', not [n for n in vis if n.startswith('Lite') or n.startswith('Custom_Lite')], vis)
         ok('ASP tabs shown', 'ASPTabs' in vis, vis)
         lab=[w.text() for w in mw.statusBar().findChildren(QtGui.QLabel) if w.objectName()=='LiteVersion']
-        ok('version label r30', lab and 'r30' in lab[0], lab)
+        ok('version label r31', lab and 'r31' in lab[0], lab)
         sbar=[ (w.metaObject().className(), w.text() if hasattr(w,'text') else '') for w in mw.statusBar().children() if isinstance(w, QtGui.QWidget) and w.isVisible()]
         ok('r28 status bar: no Gesture / units', not [x for x in sbar if 'Gesture' in x[1] or 'Navigation' in x[0] or 'mm' in x[1] or x[0] in ('IndicatorButton','QPushButton')] and lab and 'A.S.P' not in lab[0], sbar)
-        ok('r28 two rows: only ASP bars visible', vis and not [n for n in vis if not n.startswith('ASP')], vis)
+        ok('r28 two rows: only ASP bars (+ workbench picker) visible', vis and not [n for n in vis if not n.startswith('ASP') and n not in ('Workbench', 'Std_Workbench')], vis)
+        wb=[tb for tb in mw.findChildren(QtGui.QToolBar) if tb.objectName() in ('Workbench', 'Std_Workbench')]
+        ok('r31 workbench picker shown in ASP Model', not wb or any(tb.isVisible() for tb in wb), [(tb.objectName(), tb.isVisible()) for tb in wb])
         ok('r28 4 tabs', ASPGui_tabs()==4, ASPGui_tabs())
         st=mw.findChild(QtGui.QWidget, 'ASPStart')
         ok('r28 start screen buttons', st is not None and st.isVisible() and len(st.findChildren(QtGui.QPushButton))==3)
@@ -201,6 +203,8 @@ def main():
         Gui.activateWorkbench('ASPModelWorkbench'); pump(2.5)
         vis=[tb.objectName() for tb in mw.findChildren(QtGui.QToolBar) if tb.isVisible()]
         ok('back in ASP: tabs, no Lite bars', 'ASPTabs' in vis and not [n for n in vis if n.startswith('Lite')], vis)
+        wb=[tb for tb in mw.findChildren(QtGui.QToolBar) if tb.objectName() in ('Workbench', 'Std_Workbench')]
+        ok('r31 workbench picker still shown after a switch', not wb or any(tb.isVisible() for tb in wb), [(tb.objectName(), tb.isVisible()) for tb in wb])
         fn='/tmp/t26.FCStd'; doc.saveAs(fn); App.closeDocument(doc.Name); d2=App.openDocument(fn); d2.recompute(); pump(0.5)
         bad=[t for o,t,fl,bb in C.history(d2) if fl]
         r27_gui(d2, mw)

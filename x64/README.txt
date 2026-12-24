@@ -16,6 +16,10 @@ Rarely used toolbars are hidden; their tools are still in the menus.
 Python console and Report view are hidden: View > Panels to show them.
 Removed: Assembly, BIM, CAM, FEM, Part workbench, Qt developer tools, NumPy, Shaft wizard.
 
+1.1.4-r31 (24 Dec 2026)  - add-on update (or Check for Update)
+  The workbench picker is back on the top bar in ASP Model, so you can switch to
+  Sketcher, Part Design, TechDraw and the rest at any time.
+
 1.1.4-r26 (11 Dec 2026)  - add-on update (or Check for Update)
   New ASP Model workbench: every 3D modelling tool in one place. It is the start workbench.
   Tabs at the top: Shape | Sketch | Cut | Holes | Curves | Finish | Check | Drawing.

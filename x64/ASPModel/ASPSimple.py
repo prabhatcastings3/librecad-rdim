@@ -366,6 +366,7 @@ def enforce_bars(mw=None):
 # ================================================================ r28: clean window (2 rows, tree only, start screen)
 _T = {'hid_tb': set(), 'orig': {}, 'start': None, 'tree': None}
 KEEP_TB = ('LiteSectionBar',)      # r30: 3D Section's own bar (snaps, Finish, pieces) stays while it is used
+WB_TB = ('Workbench', 'Std_Workbench')      # r31: the workbench picker always stays on the top bar
 STATUS_KEEP = ('LiteVersion', 'LiteUpdate')
 
 
@@ -377,10 +378,14 @@ def tidy(mw):
     for tb in mw.findChildren(QtGui.QToolBar):
         n = tb.objectName() or ''
         base = str(tb.property('liteMoreOf') or '')
+        if n in WB_TB or tb.windowTitle() in WB_TB:
+            if not tb.isVisible():
+                tb.show()                   # r31: picker back (r28-r30 hid it and FreeCAD remembered that)
+            continue
         if n in KEEP_TB or base in KEEP_TB or (base == SIMPLE_BAR and simple_on()):
             continue                        # r30: 3D Section bar, Simple bar's second row
         if tb.isVisible() and (not n.startswith('ASP') or base):
-            tb.hide()                       # File, View/Navigation, Workbench selector, old wrap rows
+            tb.hide()                       # File, View/Navigation, old wrap rows
             _T['hid_tb'].add(n)
     # hide greyed tools instead of showing them grey (all back while a panel is open, so a press can finish it).
     # r30: only the toolbar's button goes; the shared QAction stays visible, so View > Standard views and
